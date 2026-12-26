@@ -8,7 +8,7 @@ Expand the summary to review your runway track, local slope at touchdown and the
 
 ## Installation
 
-1. Close MSFS 2024 and [download the v0.1.1 installation ZIP](https://github.com/qiuyue0/msfs2024-landing-rate/releases/download/v0.1.1/qiuyue-msfs2024-landing-rate-0.1.1.zip).
+1. Close MSFS 2024 and [download the v0.1.1 installation ZIP](https://github.com/qiuyue0/msfs-tools/releases/download/landing-rate-v0.1.1/qiuyue-msfs2024-landing-rate-0.1.1.zip).
 2. Extract the `qiuyue-msfs2024-landing-rate` folder into **Community**, replacing the previous version if installed. Check that the path is `Community\qiuyue-msfs2024-landing-rate\manifest.json`.
 3. Start a flight. Recording is automatic. Open **Landing Rate** in the toolbar to review a previous approach.
 
@@ -37,3 +37,7 @@ Expand **Landing Rate** and click the **sliders** button in the top bar. Select 
 | ![Runway distances in meters, height in feet and pitch at the cursor](docs/images/runway.png) | ![Height, groundspeed and centerline offset over the final eight miles](docs/images/approach.png) | ![Peak G and readings at 10-foot intervals](docs/images/flare.png) |
 
 *Screenshots use a simulated example flight.*
+
+## Source and license
+
+The [original repository](https://github.com/qiuyue0/msfs2024-landing-rate) and its releases remain available. This directory preserves the original source, tests, screenshots and [MITNC-1.0 license](LICENSE). See [MSFS Tools](../../README.md) for the other add-ons.
