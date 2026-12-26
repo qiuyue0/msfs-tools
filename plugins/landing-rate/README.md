@@ -38,6 +38,22 @@ Expand **Landing Rate** and click the **sliders** button in the top bar. Select 
 
 *Screenshots use a simulated example flight.*
 
+## Build and test
+
+From this directory, use PowerShell 7, Node.js and the MSFS 2024 SDK. The recorder needs an SDK version library that exports both `GetExtensionVersion` and `GetExtensionVersionBuffer`. The library from SDK 1.8.2 provides both. The library from 1.6.7 lacks them. Set `MSFS2024_SDK` to the SDK directory if it is outside `C:\MSFS 2024 SDK`.
+
+```powershell
+pwsh -File tools/build.ps1
+```
+
+The build compiles the recorder, runs the recorder tests, verifies the Community package and writes the ZIP and an interactive preview to `dist`. It reuses the two SDK-compiled toolbar descriptors in `sdk/compiled`. To run the panel interactions against the built files using Edge, run the following commands.
+
+```powershell
+npm install --no-save --package-lock=false playwright-core
+$env:BROWSER_CHANNEL = "msedge"
+node tests/panel.mjs
+```
+
 ## Source and license
 
 The [original repository](https://github.com/qiuyue0/msfs2024-landing-rate) and its releases remain available. This directory preserves the original source, tests, screenshots and [MITNC-1.0 license](LICENSE). See [MSFS Tools](../../README.md) for the other add-ons.

@@ -7,6 +7,13 @@ $wasm = Join-Path $Sdk 'WASM'
 $bin = Join-Path $wasm 'llvm\bin'
 $sys = Join-Path $wasm 'wasi-sysroot'
 $lib = Join-Path $sys 'lib\wasm32-wasi'
+$versions = Join-Path $wasm 'WasmVersions\MSFS_WasmVersions.a'
+# Older SDKs let the linker succeed without the two required exports.
+$symbols = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($versions))
+if (!$symbols.Contains('GetExtensionVersionBuffer') -or $symbols -cnotmatch 'GetExtensionVersion(?!Buffer)' -or
+    !$symbols.Contains('GetSimConnectVersion')) {
+    throw 'This SDK lacks the WASM version exports. Set MSFS2024_SDK or pass -Sdk to use a compatible SDK such as 1.8.2.'
+}
 $out = Join-Path $root 'build'
 $null = New-Item -ItemType Directory -Path $out -Force
 
@@ -30,7 +37,7 @@ $link = @(
     '--export=GetExtensionVersionBuffer', '--export=GetExtensionVersion',
     '--gc-sections', '-O3', '--strip-debug', '-z', 'stack-size=262144',
     '-o', "$out\Threshold.wasm", "$out\Threshold.o",
-    '--whole-archive', "$wasm\WasmVersions\MSFS_WasmVersions.a", '--no-whole-archive',
+    '--whole-archive', $versions, '--no-whole-archive',
     "-L$lib", '-lc++', '-lc++abi', '-lc', "$lib\libclang_rt.builtins-wasm32.a"
 )
 & "$bin\wasm-ld.exe" @link
