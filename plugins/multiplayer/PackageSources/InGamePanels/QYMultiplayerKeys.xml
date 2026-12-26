@@ -7,6 +7,8 @@
       resizeDirections="None" minWidth="1" minHeight="1"
       defaultWidth="1" defaultHeight="1" defaultTop="0" defaultRight="0"
       buttonVisible="false" headerVisible="false" managedByToolbar="false"
-      DependsOnToolBarAction="false" collapsible="false" collideInGameMarkers="false">
+      DependsOnToolBarAction="false" DependsOnSRToolBar="false"
+      collapsible="false" collideInGameMarkers="false">
+    <ShowOnEvent>CHAIN_MESSAGE_FLIGHT_END_LOADING</ShowOnEvent>
   </InGamePanels.InGamePanelDefinition>
 </SimBase.Document>

@@ -1,6 +1,6 @@
 # Multiplayer for MSFS 2024
 
-[Download Multiplayer v1.0.1](https://github.com/qiuyue0/msfs-tools/releases/download/multiplayer-v1.0.1/qiuyue-msfs2024-multiplayer-1.0.1.zip) · [简体中文](README.zh-CN.md) · [All tools](https://github.com/qiuyue0/msfs-tools)
+[Download Multiplayer v1.0.2](https://github.com/qiuyue0/msfs-tools/releases/download/multiplayer-v1.0.2/qiuyue-msfs2024-multiplayer-1.0.2.zip) · [简体中文](README.zh-CN.md) · [All tools](https://github.com/qiuyue0/msfs-tools)
 
 Switch between **Off** and **All players** during a flight from the toolbar or with a shortcut. The check mark follows the simulator’s current selection. The panel leaves time, weather, AI traffic and control presets alone.
 
@@ -8,7 +8,7 @@ Switch between **Off** and **All players** during a flight from the toolbar or w
 
 ## Install
 
-1. Close MSFS 2024 and download the [Community package](https://github.com/qiuyue0/msfs-tools/releases/download/multiplayer-v1.0.1/qiuyue-msfs2024-multiplayer-1.0.1.zip).
+1. Close MSFS 2024 and download the [Community package](https://github.com/qiuyue0/msfs-tools/releases/download/multiplayer-v1.0.2/qiuyue-msfs2024-multiplayer-1.0.2.zip).
 2. Extract the folder into your active **Community** directory. Check that `Community\qiuyue-msfs2024-multiplayer\manifest.json` exists. Keep only one copy when updating.
 3. Start a free flight and click the **two-person icon** in the toolbar. If it is hidden, enable **Multiplayer** in the toolbar settings.
 

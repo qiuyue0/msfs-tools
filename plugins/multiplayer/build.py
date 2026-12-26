@@ -42,6 +42,10 @@ def verify_sources():
     service = ET.parse(SRC / SERVICE.with_suffix(".xml")).getroot().find("InGamePanels.InGamePanelDefinition")
     require(service is not None and service.get("managedByToolbar") == "false" and
             service.get("buttonVisible") == "false", "Shortcut view must be independent and hidden")
+    require(service.get("DependsOnToolBarAction") == "false" and
+            service.get("DependsOnSRToolBar") == "false" and
+            service.findtext("ShowOnEvent") == "CHAIN_MESSAGE_FLIGHT_END_LOADING",
+            "The shortcut view must load at flight start, even when the main panel stays closed")
     hidden = (SRC / service.get("url")).read_text("utf-8")
     require('panel-id="' + service.get("id") + '"' in hidden, "Key service ID mismatch")
     icon = spec.get("icon") + ".svg"
@@ -127,23 +131,26 @@ def write_json(path, obj):
     path.write_text(json.dumps(obj, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
-def export_sources(out):
+def export_sources(out, cache=BUNDLED):
     files = [HERE / "README.md", HERE / "README.zh-CN.md", HERE / "LICENSE",
              HERE / "build.py", HERE / PROJ, DESC]
     files.extend((HERE / "docs" / "images").glob("*.png"))
-    files.extend(BUNDLED / rel.name for rel in DESCRIPTORS)
-    files.append(BUNDLED / "descriptor.sha256")
     files.extend(path for path in SRC.rglob("*") if path.is_file() and
                  path.suffix.lower() in {".xml", ".html", ".js", ".css", ".svg"})
     files.extend((HERE / "tests").glob("*.cjs"))
     archive = out / f"{PACKAGE}-{VERSION}-source.zip"
+    paths = {path.relative_to(HERE).as_posix(): path for path in files}
+    # A fresh SDK build can contain newer descriptors than the repository.
+    # Include the exact pair used for this release in the standalone source ZIP.
+    for filename in [p.name for p in DESCRIPTORS] + ["descriptor.sha256"]:
+        paths["sdk/compiled/" + filename] = cache / filename
     with ZipFile(archive, "w", compression=ZIP_DEFLATED, compresslevel=9) as z:
-        for path in sorted(files):
-            z.write(path, "msfs-multiplayer/" + path.relative_to(HERE).as_posix())
+        for rel, path in sorted(paths.items()):
+            z.write(path, "msfs-multiplayer/" + rel)
     with ZipFile(archive) as z:
-        require(z.testzip() is None and len(z.infolist()) == len(files), "Bad source zip")
-        for path in files:
-            require(z.read("msfs-multiplayer/" + path.relative_to(HERE).as_posix()) == path.read_bytes(),
+        require(z.testzip() is None and len(z.infolist()) == len(paths), "Bad source zip")
+        for rel, path in paths.items():
+            require(z.read("msfs-multiplayer/" + rel) == path.read_bytes(),
                     "Source mismatch: " + str(path))
     shutil.copy2(HERE / "README.md", out / "README.md")
     print("Verified source package:", archive)
@@ -246,8 +253,8 @@ def main():
     out = options.out.resolve()
     out.mkdir(exist_ok=True, parents=True)
     require(out != HERE and not out.is_relative_to(SRC), "Choose a separate build folder")
-    export_sources(out)
     if options.source_only:
+        export_sources(out)
         return
     if options.reuse:
         stamp = descriptor_stamp()
@@ -258,6 +265,7 @@ def main():
         require(cache is not None, "Panel XML changed. Close the sim and run build.py without --reuse.")
     else:
         cache = compile_panel(out)
+    export_sources(out, cache)
     assemble(out, cache)
 
 

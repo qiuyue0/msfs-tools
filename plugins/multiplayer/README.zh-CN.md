@@ -1,6 +1,6 @@
 # MSFS 2024 多人游戏工具栏
 
-[下载多人插件 v1.0.1](https://github.com/qiuyue0/msfs-tools/releases/download/multiplayer-v1.0.1/qiuyue-msfs2024-multiplayer-1.0.1.zip) · [English](README.md) · [全部工具](https://github.com/qiuyue0/msfs-tools)
+[下载多人插件 v1.0.2](https://github.com/qiuyue0/msfs-tools/releases/download/multiplayer-v1.0.2/qiuyue-msfs2024-multiplayer-1.0.2.zip) · [English](README.md) · [全部工具](https://github.com/qiuyue0/msfs-tools)
 
 飞行中点工具栏的双人图标，或按自定义快捷键，就能在「关闭」与「所有玩家」之间切换。白色勾号显示模拟器返回的当前模式。时间、天气、AI 交通和游戏控制预设保持原样。
 
@@ -8,7 +8,7 @@
 
 ## 安装
 
-1. 退出 MSFS 2024，下载 [Community 安装包](https://github.com/qiuyue0/msfs-tools/releases/download/multiplayer-v1.0.1/qiuyue-msfs2024-multiplayer-1.0.1.zip)。
+1. 退出 MSFS 2024，下载 [Community 安装包](https://github.com/qiuyue0/msfs-tools/releases/download/multiplayer-v1.0.2/qiuyue-msfs2024-multiplayer-1.0.2.zip)。
 2. 把压缩包中的 `qiuyue-msfs2024-multiplayer` 文件夹解压到当前使用的 **Community** 目录。确认能直接看到 `Community\qiuyue-msfs2024-multiplayer\manifest.json`。更新时只保留一份同名插件。
 3. 进入自由飞行，点工具栏上的**双人图标**。如果图标被隐藏，在工具栏最右侧的设置里启用「多人游戏」。
 

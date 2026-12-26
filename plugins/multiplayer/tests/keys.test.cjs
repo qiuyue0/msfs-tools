@@ -1,6 +1,8 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
 const base = '../PackageSources/html_ui/InGamePanels/QYMultiplayer/';
 const q = require(base+'flight.js');
 const keys = require(base+'keys.js');
@@ -162,6 +164,46 @@ test('opening the main panel wakes only the dormant helper and hides its extra t
     row.panelData.state='Detached';
     assert.equal(await ensureService(host,bridge),true);
     assert.equal(calls.length,2);
+});
+
+test('flight startup conceals only the shortcut helper, including after toolbar restoration',()=>{
+    const frame=new EventTarget(), id='PANEL_QY_MULTIPLAYER_KEYS';
+    const calls=[], rectangles=[];
+    let Panel, connected, live=0, unregistered=0;
+    const context={
+        TemplateElement:class {
+            connectedCallback(){}
+            disconnectedCallback(){}
+            querySelector(selector){assert.equal(selector,'ingame-ui');return frame;}
+        },
+        QYShortcuts:{Service:class {
+            constructor(){live++;}
+            remove(){live--;}
+        }},
+        customElements:{define(name,ctor){assert.equal(name,'ingamepanel-qymultiplayer-keys');Panel=ctor;}},
+        checkAutoload(){},
+        RegisterToolBarListener(cb){connected=cb;return {unregister(){unregistered++;}};},
+        Coherent:{trigger(...args){rectangles.push(args);},call(...args){calls.push(args);}}
+    };
+    context.window=context;
+    vm.runInNewContext(fs.readFileSync(require.resolve(base+'service.js'),'utf8'),context);
+    const helper=new Panel();
+    helper.connectedCallback();
+    helper.connectedCallback();
+    assert.equal(live,1);
+    assert.equal(calls.length,0);
+    connected();
+    frame.dispatchEvent(new Event('panelActive'));
+    const hide=['TOOLBAR_BUTTON_ENABLE',id,false];
+    assert.deepEqual(calls,[hide,hide]);
+    assert.equal(rectangles.length,3);
+    for(const event of rectangles) assert.deepEqual(event,['UPDATE_PANEL_RECT',id,0,0,0,0]);
+    helper.disconnectedCallback();
+    frame.dispatchEvent(new Event('panelActive'));
+    connected();
+    assert.equal(calls.length,2);
+    assert.equal(live,0);
+    assert.equal(unregistered,1);
 });
 
 test('per-device query seeds once, routes by id, and disarms without any remaining calls',async()=>{
