@@ -1,0 +1,19 @@
+# Local builds and MSFS SDK output
+**/dist/
+**/build/
+**/Packages/
+**/_PackageInt/
+**/PackagesMetadata/
+**/node_modules/
+**/__pycache__/
+*.py[cod]
+*.zip
+*.log
+*.user
+*.tmp
+.env
+.env.*
+.DS_Store
+Thumbs.db
+.vs/
+.vscode/
