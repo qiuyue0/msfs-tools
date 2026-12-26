@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="Windows-1252"?>
+<SimBase.Document Type="InGamePanels" version="1,0">
+  <Filename>QYMultiplayer.spb</Filename>
+  <InGamePanels.InGamePanelDefinition
+      id="PANEL_QY_MULTIPLAYER" Name="TT:MENU.FLIGHTCONDITION.MULTIPLAYER"
+      url="html_ui/InGamePanels/QYMultiplayer/QYMultiplayer.html"
+      resizeDirections="x" minWidth="27" minHeight="3"
+      defaultWidth="34" defaultHeight="15" defaultTop="14" defaultRight="3"
+      icon="ICON_TOOLBAR_QY_MULTIPLAYER" buttonVisible="true" headerVisible="false"
+      managedByToolbar="true" collapsible="false" collideInGameMarkers="false">
+  </InGamePanels.InGamePanelDefinition>
+</SimBase.Document>

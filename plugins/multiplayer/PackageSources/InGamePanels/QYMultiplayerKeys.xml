@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="Windows-1252"?>
+<SimBase.Document Type="InGamePanels" version="1,0">
+  <Filename>QYMultiplayerKeys.spb</Filename>
+  <InGamePanels.InGamePanelDefinition
+      id="PANEL_QY_MULTIPLAYER_KEYS" Name="Multiplayer shortcuts"
+      url="html_ui/InGamePanels/QYMultiplayer/QYMultiplayerKeys.html"
+      resizeDirections="None" minWidth="1" minHeight="1"
+      defaultWidth="1" defaultHeight="1" defaultTop="0" defaultRight="0"
+      buttonVisible="false" headerVisible="false" managedByToolbar="false"
+      DependsOnToolBarAction="false" collapsible="false" collideInGameMarkers="false">
+  </InGamePanels.InGamePanelDefinition>
+</SimBase.Document>

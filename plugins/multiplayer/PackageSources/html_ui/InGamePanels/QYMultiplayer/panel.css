@@ -1,0 +1,162 @@
+/* The MSFS frame owns position and hit testing, including the icon-only view. */
+ingame-ui#PANEL_QY_MULTIPLAYER {
+    background: transparent !important;
+    min-height: 0 !important;
+    height: var(--qy-height,162px) !important;
+    padding: 0 !important;
+}
+#PANEL_QY_MULTIPLAYER > ingame-ui-header { display:none !important; }
+#PANEL_QY_MULTIPLAYER .ingameUiContent,
+#PANEL_QY_MULTIPLAYER .ingameUiWrapper {
+    display: flex; flex: 1 1 0; flex-direction: column;
+    min-height: 0; min-width: 0;
+}
+#PANEL_QY_MULTIPLAYER .ingameUiWrapper {
+    padding: 0 !important; margin: 0 !important; overflow: hidden;
+}
+#PANEL_QY_MULTIPLAYER.qy-mini {
+    max-width: var(--qy-height) !important; min-width:0 !important;
+}
+#PANEL_QY_MULTIPLAYER.qy-mini [class*="resize-handle"] { display:none !important; }
+#qmp {
+    --blue:linear-gradient(180deg,#3b73bf,#254f8b);
+    --tool:1.875em;
+    --bar:2.8125em;
+    --edge:.1875em;
+    position:relative; display:flex; flex-flow:column; flex:1 1 0;
+    min-width:0; min-height:0; width:100%; overflow:hidden;
+    font:16px/1.25 "Roboto-Regular","Segoe UI",Arial,NotoSansSC,"Microsoft YaHei UI",sans-serif;
+    font-family:var(--font, "Roboto-Regular","Segoe UI",Arial,NotoSansSC,"Microsoft YaHei UI",sans-serif);
+    background:rgba(102,102,102,.75); border:var(--edge) solid rgba(255,255,255,.18);
+    color:white; text-shadow:0 1px 2px rgba(0,0,0,.36);
+    text-align:left; letter-spacing:normal; text-transform:none;
+    -webkit-user-select:none; user-select:none; pointer-events:auto;
+}
+#qmp,#qmp * { box-sizing:border-box; }
+#qmp [hidden],#qmp.qmp-editing .qmp-footer { display:none!important; }
+#qmp button {
+    -webkit-appearance:none; appearance:none; display:flex; align-items:center; justify-content:center;
+    border:0; border-radius:0; color:inherit; margin:0; padding:0; background:none;
+    font:inherit; text-shadow:inherit; cursor:pointer; pointer-events:auto; text-align:left;
+    text-transform:none; min-width:0; min-height:0; opacity:1;
+}
+#qmp button:disabled { cursor:default; }
+#qmp button:focus { outline:2px solid white; outline-offset:-2px; }
+#qmp button:focus:not(:focus-visible) { outline:none; }
+#qmp button>* { pointer-events:none; }
+#qmp svg {
+    display:block; flex:none; pointer-events:none; width:1.4em; height:1.4em;
+    fill:none; stroke:currentColor; stroke-width:2.15; stroke-linejoin:round; stroke-linecap:round;
+}
+#qmp .qy-handle {
+    display:flex; align-items:center; flex:none; height:var(--bar); white-space:nowrap;
+    background:rgba(0,0,0,.24); padding:0 .5em 0 .75em;
+    border-bottom:var(--edge) solid rgba(255,255,255,.15);
+}
+#qmp .qy-caption {
+    display:flex; align-items:center; height:100%; line-height:1.16; cursor:move; pointer-events:auto;
+    font-size:1.3125em; font-weight:500; flex:1 1 0; min-width:0;
+    overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
+}
+#qmp .qy-handle button,#qmp .qy-restore,#qmp-settings button,#qmp #qmp-refresh {
+    flex:none; width:var(--tool); height:var(--tool);
+    background:#3061a5; background-image:var(--blue);
+}
+#qmp .qy-handle button { margin-left:.3125em; }
+#qmp #qmp-bind svg { width:1.32em; height:1.32em; fill:currentColor; stroke:none; }
+#qmp #qmp-bind[aria-expanded="true"] { color:#254f8b; background:white; }
+#qmp .qmp-content {
+    flex:1 1 0; display:flex; flex-direction:column; min-height:0;
+    padding:.32em 0;
+}
+#qmp .qmp-list { display:flex; flex:1 1 0; flex-direction:column; min-height:0; }
+#qmp .qmp-choice { flex:1 1 0; justify-content:flex-start; padding:0 .8em; }
+#qmp .qmp-choice:hover:not(:disabled) { background:rgba(255,255,255,.17); }
+#qmp .qmp-choice:active:not(:disabled) { background:rgba(255,255,255,.26); }
+#qmp .qmp-choice[aria-pressed="true"] { cursor:default; }
+#qmp .qmp-choice.locked { color:rgba(255,255,255,.68); }
+#qmp .qmp-icon { margin-right:.6em; width:1.36em; height:1.36em; }
+#qmp .qmp-text { flex:1 1 0; min-width:0; display:flex; flex-direction:column; }
+#qmp .qmp-text strong { font-size:1.125em; font-weight:400; white-space:nowrap; }
+#qmp .qmp-detail { font-size:.78em; color:#f3f3f3; margin-top:.1em; }
+#qmp .qmp-detail,#qmp .qmp-text strong {
+    display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
+}
+#qmp .qmp-affordance { flex:none; width:1.48em; height:1.48em; margin-left:.32em; }
+#qmp .qmp-affordance svg { width:100%; height:100%; }
+#qmp .qmp-choice.pending .qmp-affordance {
+    border:.12em solid #fff; border-radius:50%; border-top-color:transparent; animation:qmp-turn .8s linear infinite;
+}
+@keyframes qmp-turn { to { transform:rotate(360deg); } }
+#qmp .qmp-footer { flex:none; display:flex; align-items:center; margin:0 .65em; }
+#qmp-status { font-size:.82em; flex:1 1 0; }
+#qmp .caution { color:#ffe78d; }
+#qmp.compact .qmp-choice { padding:0 .6em; }
+#qmp.tight .qmp-detail { display:none; }
+#qmp.qmp-icon-only { border:0; background:none; }
+#qmp.qmp-icon-only .qy-handle,#qmp.qmp-icon-only .qmp-content { display:none; }
+#qmp .qy-restore { width:100%; height:100%; border:2px solid rgba(255,255,255,.6); }
+#qmp .qy-restore svg { width:82%; height:82%; }
+#qmp.qmp-editing .qmp-content { margin-right:0; padding:.58em .7em; }
+#qmp-settings { display:flex; flex:1 1 0; min-height:0; min-width:0; flex-direction:column; }
+#qmp-settings .qmp-bind-row,#qmp-settings .qmp-actions {
+    display:flex; flex:none; height:2.04em; align-items:stretch; width:100%;
+}
+#qmp-settings .qmp-bind-row { margin-top:.46em; }
+#qmp-settings button { height:100%; font-size:.92em; }
+#qmp-settings .qmp-bind-row button,#qmp-settings .qmp-actions button {
+    padding:0 .74em; width:auto; justify-content:center;
+}
+#qmp-settings #qmp-key,#qmp-settings #qmp-message {
+    flex:1 1 0; overflow:hidden; text-align:center; min-width:0; display:block;
+    text-overflow:ellipsis; white-space:nowrap; background:rgba(0,0,0,.27); padding:0 .45em;
+}
+#qmp-settings #qmp-device {
+    display:flex; flex:none; width:100%; height:2.04em; justify-content:space-between;
+    font-size:1em; text-align:left; background:rgba(0,0,0,.31);
+}
+#qmp-settings #qmp-device-name,#qmp-settings .qmp-device-option span {
+    display:block; flex:1 1 0; min-width:0; overflow:hidden; padding:0 .62em;
+    font-size:.93em; line-height:1.12; white-space:normal; overflow-wrap:anywhere;
+}
+#qmp-settings .qmp-caret {
+    display:flex; align-items:center; justify-content:center; flex:none;
+    width:2.04em; height:2.04em; background:#3061a5; background-image:var(--blue); color:white;
+}
+#qmp-settings .qmp-caret svg { width:1.13em; height:1.13em; }
+#qmp-settings.choosing .qmp-caret svg { transform:rotate(180deg); }
+#qmp-settings.choosing .qmp-bind-row,#qmp-settings.choosing #qmp-message,
+#qmp-settings.choosing .qmp-actions { display:none!important; }
+#qmp-devices {
+    position:relative; display:flex; flex:1 1 0; min-height:0; width:100%;
+    flex-direction:column; margin-top:.16em; background:rgba(25,26,28,.94);
+    overflow-x:hidden; overflow-y:auto; pointer-events:auto;
+}
+#qmp-settings .qmp-device-option {
+    display:flex; align-items:center; justify-content:space-between; text-align:left;
+    width:100%; height:2.26em; flex:none; font-size:1em; background:transparent;
+}
+#qmp-settings .qmp-device-option+.qmp-device-option { border-top:1px solid rgba(255,255,255,.12); }
+#qmp-settings .qmp-device-option[aria-selected=true] { background:#3061a5; background-image:var(--blue); }
+#qmp-settings .qmp-device-option svg { margin:0 .44em; width:1.16em; height:1.16em; }
+#qmp-settings .qmp-device-option[aria-selected=false] svg { visibility:hidden; }
+#qmp-settings #qmp-key { display:flex; margin-right:.36em; line-height:1.12; white-space:normal; overflow-wrap:anywhere; }
+#qmp-settings #qmp-key span { flex:1 1 0; min-width:0; overflow:hidden; max-height:2.24em; }
+#qmp-settings #qmp-key svg { flex:none; width:1.08em; height:1.08em; margin-left:.24em; opacity:.88; }
+#qmp-settings.scanning #qmp-key svg { display:none; }
+#qmp-settings #qmp-scan { max-width:60%; white-space:normal; }
+#qmp-settings #qmp-message {
+    display:flex; width:100%; height:auto; align-items:center; justify-content:flex-start;
+    font-size:.86em; text-align:left; white-space:normal; overflow-wrap:anywhere;
+    line-height:1.2; background:none; padding:.12em .08em;
+}
+#qmp-settings .qmp-actions button { flex:1 1 0; padding:0 .22em; }
+#qmp-settings .qmp-actions button+button { margin-left:.38em; }
+#qmp-settings #qmp-clear { background:rgba(0,0,0,.25); }
+#qmp-settings button:disabled:not(#qmp-message) { opacity:.54; }
+#qmp-settings.scanning #qmp-key { background:#fff; color:#254f8b; text-shadow:none; }
+#qmp .qy-handle button:hover,#qmp .qy-restore:hover,
+#qmp #qmp-settings button:not(:disabled):hover,#qmp #qmp-refresh:hover {
+    background:white; color:#254f8b; text-shadow:none;
+}
+#qmp .qy-handle .qy-close:hover { color:white; background:#b43b34; }
