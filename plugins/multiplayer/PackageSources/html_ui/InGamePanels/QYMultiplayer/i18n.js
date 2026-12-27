@@ -101,6 +101,8 @@
         native:tr('INPUT.KEY_UI_DISPLAY_NAMEPLATES_TOGGLE',code==='zh'?'切换名牌显示':'Toggle nameplates'),
         readOnly:code==='zh'?(traditional?'請在遊戲中選擇可編輯的控制預設':'请在游戏中选择可编辑的控制预设'):
             code==='en'?'Select an editable preset in MSFS':tr('MARKETPLACE.NOT_AVAILABLE','Unavailable'),
+        presetRetry:code==='zh'?(traditional?'未能讀取控制預設，將自動重試':'未能读取控制预设，将自动重试'):
+            code==='en'?'Couldn’t load preset. Retrying…':tr('LanguageDll.63756','…'),
         modeRefresh:code==='zh'?(traditional?'重新整理中…':'正在刷新…'):
             code==='en'?'Refreshing…':tr('LanguageDll.63756','…'),
         verifying:code==='zh'?(traditional?'正在核對遊戲鍵位…':'正在核对游戏键位…'):tr('LanguageDll.63756','…'),

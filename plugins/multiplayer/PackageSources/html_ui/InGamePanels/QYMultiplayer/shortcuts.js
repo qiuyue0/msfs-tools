@@ -502,8 +502,16 @@
                 this.allKeys = data.filter(k=>keys.button(d,k)).map(k=>({keyID:k.keyID,hTML:k.hTML}));
                 if (!this.allKeys.length || this.devices.filter(v=>keys.identity(v)===keys.identity(d)).length!==1)
                     throw new Error('Unavailable device');
-                const profile=await this.controls.native(d,this.action==='plates');
+                let profile=await this.controls.native(d);
                 if (this.rev!==rev) return;
+                if (this.action==='plates' && profile && profile.action) {
+                    // The binding is known before MSFS confirms the active preset.
+                    // Keep it visible while the write controls stay disabled.
+                    this.draft=profile.action.primary.slice();
+                    this.paint();
+                    profile=await this.controls.withPreset(d,profile);
+                    if (this.rev!==rev) return;
+                }
                 this.profile=profile;
                 this.draft=this.saved.slice();
                 await this.check();
@@ -692,7 +700,8 @@
             const index = this.conflictIndex || 0;
             const count = list && list.length>1 ? ' ('+(index+1)+'/'+list.length+')' : '';
             const status = this.error || (scan ? t.warning : this.busy ? t.verifying :
-                this.readOnly ? t.readOnly : this.checking ? t.assigned+'  ·  '+t.conflict+'…' :
+                this.readOnly ? (action && !this.profile.presetMissing ? t.readOnly : t.presetRetry) :
+                this.checking ? t.assigned+'  ·  '+t.conflict+'…' :
                 !ids.length ? (this.cleared ? t.cleared : native ? 'MSFS · '+t.native+extra : t.actions[this.action]) :
                 reserved ? t.conflict+' · '+t.actions.plates : !list ? t.checkFailed :
                 list.length ? t.conflict + count + ' · ' + list[index] :

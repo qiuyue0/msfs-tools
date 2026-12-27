@@ -290,6 +290,93 @@ function gameControls(device=kb) {
     return {c,h,native,preset,writes};
 }
 
+// A cold MSFS flight starts with a keyboard-shaped placeholder. A successful
+// FetchDevicePresets response alone does not populate it or return a preset.
+function coldPresets(device=kb) {
+    const example=gameControls(device);
+    const {h,c,preset}=example,loader=h._globalDataLoader;
+    const path='Game/Options/Controls/PresetsLoaded',name='OnGlobalStoreEvent';
+    const empty={deviceID:0,general:[],category:[],common:[]};
+    const data={...empty,deviceID:device.deviceID,general:[preset]};
+    const get=loader.getData,call=h.Coherent.call;
+    let callback,active=false;
+    const state={requests:0,removed:0,fail:false};
+    loader.getData=p=>p===path?{origin:'UNSET',value:empty}:get(p);
+    loader.registerEvent=p=>{assert.equal(p,path);assert.ok(!active);active=true;return 0;};
+    loader.unregisterEvent=(p,id)=>{
+        assert.equal(p,path);assert.equal(id,0);assert.ok(active);
+        active=false;state.removed++;
+    };
+    c.bridge.listener={
+        on:(n,f)=>{assert.equal(n,name);callback=f;},
+        off:(n,f)=>{assert.equal(n,name);assert.equal(f,callback);callback=null;}
+    };
+    h.Coherent.call=async(method,p,params)=>{
+        if (!p.endsWith('/FetchDevicePresets')) return call(method,p,params);
+        assert.ok(active && callback);
+        assert.equal(JSON.parse(params).DeviceID,device.deviceID);
+        state.requests++;
+        if (state.fail) throw new Error('MSFS busy');
+        return true;
+    };
+    return {...example,empty,data,state,send:(value=data,ids=[0])=>callback(ids,value),
+        clean:()=>{assert.ok(!callback && !active);assert.equal(state.removed,state.requests);}};
+}
+
+test('cold keyboard waits for its own preset event and ignores placeholders and other devices',async()=>{
+    const t=coldPresets();
+    const pending=t.c.native(kb,true);
+    await tick();
+    assert.equal(t.state.requests,1);
+    t.send(t.empty);
+    t.send(t.data,[9]);
+    t.send({...t.data,deviceID:stick.deviceID});
+    await tick();
+    assert.equal(t.state.removed,0);
+    t.send();
+    const profile=await pending;
+    assert.equal(profile.preset,'editable');
+    assert.equal(profile.presetMissing,false);
+    assert.deepEqual(profile.action.primary,[164,49]);
+    assert.equal(t.writes.length,0);
+    t.clean();
+});
+
+test('failed preset read preserves the chord and retries without confusing locked and missing presets',async()=>{
+    const t=coldPresets();
+    t.state.fail=true;
+    const initial=await t.c.native(kb,true);
+    assert.equal(initial.presetMissing,true);
+    assert.equal(initial.preset,null);
+    assert.deepEqual(initial.action.primary,[164,49]);
+    assert.equal(await t.c.setNameplates(kb,initial,[]),false);
+    t.clean();
+    t.state.fail=false;
+    t.preset.locked=true;
+    const retry=t.c.native(kb,true);
+    await tick();
+    t.send();
+    const locked=await retry;
+    assert.equal(locked.presetMissing,false);
+    assert.equal(locked.preset,null);
+    assert.equal(await t.c.setNameplates(kb,locked,[77]),false);
+    assert.equal(t.writes.length,0);
+    t.clean();
+});
+
+test('controller fallback stops waiting and releases the listener if only the keyboard replies',async()=>{
+    const t=coldPresets(stick);
+    t.native.mapping=[];t.native.secondMapping=[];
+    const pending=t.c.native(stick,true);
+    await tick();
+    t.send({...t.data,deviceID:kb.deviceID});
+    const result=await pending;
+    assert.equal(result.presetMissing,true);
+    assert.ok(keys.localPlates(stick,result));
+    assert.equal(t.writes.length,0);
+    t.clean();
+});
+
 test('MSFS primary writes and clears preserve secondary keys, flags, device and editable preset',async()=>{
     for (const device of [kb,stick]) {
         const {c,native,writes}=gameControls(device);

@@ -48,7 +48,7 @@ For **Player nameplates**, check the note below the shortcut before you record.
 
 - **MSFS · Toggle nameplates** updates or clears the primary binding in the selected device’s active General preset. The secondary binding stays intact. MSFS handles the input and the panel verifies the result. Alt + 1 is an example.
 - **Add-on only · Player nameplates** lets you assign a separate controller button when the controller has no native toggle binding and its active preset is read-only or cannot be confirmed. The shortcut stays in the add-on until you clear it. MSFS controls stay unchanged.
-- If keyboard editing is unavailable, select an editable General preset in the simulator’s Controls settings. The panel never creates, unlocks or switches presets.
+- MSFS may take a few seconds to load the keyboard preset the first time. The panel shows the current binding while it checks and retries automatically if loading fails. If the active General preset is read-only, choose an editable one in MSFS Controls. The panel never creates, unlocks or switches presets.
 
 <img src="docs/images/plugin-only-en.png" alt="An example controller with a nameplates shortcut marked Add-on only" width="367">
 

@@ -223,23 +223,26 @@
         async native(d,detail=false) {
             try {
                 const profile = nativeBindings(this.host,await this.fetch('FetchAllActions',d));
-                if (detail && profile && profile.action) {
-                    const preset = await this.presets(d,!localPlates(d,profile));
-                    const general = preset && preset[1];
-                    profile.preset = general && general.type===3 && general.locked===false &&
-                        general.fileName ? general.fileName : null;
-                }
-                return profile;
+                return detail ? await this.withPreset(d,profile) : profile;
             } catch (_) { return null; }
         }
-        // PresetsLoaded is shared by all devices. A request can complete while
-        // that entry still describes the previous device. Never reuse it.
+        async withPreset(d,profile) {
+            if (!profile || !profile.action) return profile;
+            const preset = await this.presets(d,!localPlates(d,profile)).catch(()=>null);
+            const general = preset && preset[1];
+            return Object.assign({},profile,{
+                presetMissing:!general,
+                preset:general && general.type===3 && general.locked===false && general.fileName ?
+                    general.fileName : null
+            });
+        }
+        // The initial UNSET value is an empty DevicePresets with deviceID 0,
+        // which is also the keyboard ID. It says nothing about editability.
         async presets(d,waitForDevice=true) {
-            const host=this.host;
-            const read=()=>{
-                const item=host._globalDataLoader.getData(root+'PresetsLoaded');
-                const data=item && item.value;
-                if (!data || data.deviceID!==d.deviceID) return undefined;
+            const host=this.host, loader=host._globalDataLoader, path=root+'PresetsLoaded';
+            const parse=data=>{
+                if (!data || data.deviceID!==d.deviceID || !Array.isArray(data.general) ||
+                    !data.general.length) return undefined;
                 const current={};
                 for (const group of ['general','category','common']) {
                     if (!Array.isArray(data[group])) return null;
@@ -251,18 +254,54 @@
                 }
                 return current[1] && data.general.includes(current[1]) ? current : null;
             };
+            const read=()=>{
+                const item=loader.getData(path);
+                return item && item.origin!=='UNSET' ? parse(item.value) : undefined;
+            };
             const loaded=read();
-            if (loaded!==undefined) return loaded;
-            // A preset request may take over ten seconds in flight. Do not hold
-            // up a spare controller button when add-on-only binding is available.
-            await deadline(host.Coherent.call('requestData',root+'FetchDevicePresets',request(d)));
-            const end=Date.now()+(waitForDevice ? 16000 : 100);
-            do {
+            if (loaded) return loaded;
+            // MSFS only delivers PresetsLoaded to registered views. The request
+            // itself acknowledges receipt, often seconds before the data arrives.
+            const listener=this.bridge.listener;
+            const wait=waitForDevice ? 16000 : 100;
+            let id,handler,timer,ready;
+            try {
+                if (loader.registerEvent && loader.unregisterEvent && listener && listener.on && listener.off) {
+                    id=loader.registerEvent(path,'QYMultiplayer.Presets.'+d.deviceID);
+                    if (Number.isInteger(id) && id>=0) {
+                        ready=new Promise(resolve=>{
+                            handler=(ids,data)=>{
+                                if (!Array.isArray(ids) || !ids.includes(id)) return;
+                                const result=parse(data);
+                                if (result!==undefined) resolve(result);
+                            };
+                        });
+                        listener.on('OnGlobalStoreEvent',handler);
+                    }
+                }
+                await deadline(host.Coherent.call('requestData',root+'FetchDevicePresets',request(d)));
                 const current=read();
                 if (current!==undefined) return current;
-                await new Promise(resolve=>setTimeout(resolve,125));
-            } while (Date.now()<end);
-            return read() || null;
+                if (ready) {
+                    const expired=new Promise(resolve=>{timer=setTimeout(resolve,wait);});
+                    const result=await Promise.race([ready,expired]);
+                    return result===undefined ? read() || null : result;
+                }
+                // Older hosts expose just the shared data, without event delivery.
+                const end=Date.now()+wait;
+                while (Date.now()<end) {
+                    await new Promise(resolve=>setTimeout(resolve,Math.min(wait,125)));
+                    const result=read();
+                    if (result!==undefined) return result;
+                }
+                return null;
+            } finally {
+                clearTimeout(timer);
+                if (handler) {
+                    listener.off('OnGlobalStoreEvent',handler);
+                    loader.unregisterEvent(path,id);
+                }
+            }
         }
         async actionData(d,action) {
             const query={gameActionID:action.id,gameContextID:action.context,DeviceID:d.deviceID};

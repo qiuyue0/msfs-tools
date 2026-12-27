@@ -135,8 +135,12 @@ function stub(locale) {
                 else if (path.endsWith('/FetchDeviceKeys')) data[dest]=JSON.parse(input).DeviceID===0?kb:hw;
                 else if (path.endsWith('/FetchDevicePresets')) {
                     const id=JSON.parse(input).DeviceID;
-                    data['Game/Options/Controls/PresetsLoaded']={deviceID:id,category:[],common:[],
+                    if (window.presetFailure) throw new Error('Offline preset');
+                    const deliver=()=>{data['Game/Options/Controls/PresetsLoaded']={deviceID:id,category:[],common:[],
                         general:[{category:1,type:3,active:true,locked:!!window.locked,fileName:'demo'+id}]};
+                    };
+                    if (window.holdPreset) window.deliverPreset=deliver;
+                    else deliver();
                 }
                 else if (path.endsWith('/FetchActionDataFromDevice')) data[dest]=nativeRow(JSON.parse(input).DeviceID);
                 else if (path.endsWith('/UpdateAction')) {
@@ -369,10 +373,34 @@ async function nativeLocales(browser,folder) {
             await toggle('players').click();
             await wait();
             assert.equal(await selected(),'MULTIPLAYERALL');
+            await page.evaluate(()=>{
+                window.holdPreset=true;
+                raw['Game/Options/Controls/PresetsLoaded']={deviceID:0,general:[],category:[],common:[]};
+            });
             await pick('.qmp-shortcut:visible').click();
+            await page.waitForFunction(()=>!!window.deliverPreset);
+            assert.equal(await pick('#qmp-key').innerText(),'Alt + 1');
+            assert.ok(await pick('#qmp-key').isDisabled());
+            assert.ok(await pick('#qmp-clear').isDisabled());
+            assert.doesNotMatch(await pick('#qmp-message').innerText(),/可编辑|editable/i);
+            await page.evaluate(()=>{holdPreset=false;deliverPreset();});
             await page.waitForSelector('#qmp-key:enabled');
             assert.equal(await pick('#qmp-key').innerText(),'Alt + 1');
             assert.ok(await pick('#qmp-clear').isEnabled());
+            await page.evaluate(async()=>{
+                delete raw['Game/Options/Controls/PresetsLoaded'];
+                window.presetFailure=true;
+                await document.querySelector('ingamepanel-qymultiplayer').keys.syncProfile();
+            });
+            assert.ok(await pick('#qmp-key').isDisabled());
+            assert.equal(await pick('#qmp-key').innerText(),'Alt + 1');
+            assert.match(await pick('#qmp-message').innerText(),/自动重试|Retrying/);
+            await page.evaluate(async()=>{
+                window.presetFailure=false;
+                await document.querySelector('ingamepanel-qymultiplayer').keys.syncProfile();
+            });
+            await page.waitForSelector('#qmp-key:enabled');
+            assert.equal(await page.evaluate(()=>nativeWrites.length),0);
             await page.waitForSelector('#qmp-message:not(.caution)');
             await take('native');
             await pick('#qmp-key').click();
@@ -602,6 +630,7 @@ async function nativeLocales(browser,folder) {
             await pick('[data-binding=plates]').click();
             await page.waitForFunction(()=>!document.querySelector('ingamepanel-qymultiplayer').keys.busy);
             assert.ok(await pick('#qmp-key').isDisabled());
+            assert.match(await pick('#qmp-message').innerText(),/可编辑|editable/);
             await pick('#qmp-device').click();
             await pick('#qmp-devices [data-index="3"]').click();
             await waitKey();
