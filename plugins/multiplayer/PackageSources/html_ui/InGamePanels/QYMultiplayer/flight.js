@@ -7,7 +7,7 @@
 })(this, function () {
     'use strict';
 
-    // This is also the complete allowlist for writes. A different mode set
+    // The complete allowlist for flight mode changes. A different mode set
     // outside this panel can be identified but cannot be requested here.
     const ids = Object.freeze(['MULTIPLAYEROFF', 'MULTIPLAYERALL']);
     const known = ids.concat('MULTIPLAYERLIVE');
@@ -54,12 +54,135 @@
 
     function allowed(state, id) {
         return !!(state && !state.blocked && ids.indexOf(id) >= 0 &&
+            (!state.settings || (state.settings.online && state.settings.online.value)) &&
             state.states[id] && !state.states[id].disabled);
+    }
+
+    const actions = Object.freeze(['online','players','plates']);
+    const general = 'Game/Options/General/';
+    const settings = {
+        online: {section:'MENU_OPTIONS_DATA', titles:['TT:MENU.DATA_MULTIPLAYER']},
+        plates: {section:'MENU_OPTIONS_FLIGHT_INTERFACE',
+            titles:['TT:MENU.TRAFFIC_SHOW_ONLINE_IDS_NAMEPLATES','TT:MENU.AIR_TRAFFIC_SHOW_NAMEPLATES']}
+    };
+    function get(store,path) {
+        const item = store && store.getData(path);
+        return item && item.value;
+    }
+
+    // Option GUIDs belong to this menu instance. Resolve every write anew,
+    // verify the route and both choices, and never apply an entire options page.
+    function optionAt(store, spec, route) {
+        const d = get(store,route);
+        if (!d || !spec.titles.includes(d.sTitle) || d.__Type !== 'ListButtonData' ||
+            typeof d.strId !== 'string' || !/^OptionsGeneralItemGUID_\{[0-9a-f-]+\}$/i.test(d.strId) ||
+            route.toUpperCase() !== (general+'Item/'+spec.section+'/'+d.strId).toUpperCase() ||
+            ![0,1].includes(d.iDefault) || !Array.isArray(d.daChoices) || d.daChoices.length !== 2 ||
+            !/(^|,)TT:MENU\.OFF$/.test(d.daChoices[0]) || !/(^|,)TT:MENU\.ON$/.test(d.daChoices[1]) ||
+            !Array.isArray(d.daMetadatas) || d.daMetadatas.length !== 2 || typeof d.strParam !== 'string') return null;
+        return d;
+    }
+    class GeneralOptions {
+        constructor(host) {
+            this.host = host;
+            this.routes = {};
+            this.pending = {};
+        }
+        data(action) {
+            const route = this.routes[action];
+            return route && optionAt(this.host._globalDataLoader,settings[action],route);
+        }
+        read(action) {
+            const d = this.data(action);
+            return d ? {value:d.iDefault===1, disabled:d.bDisabled!==false || d.bVisible!==true,
+                title:d.sTitle} : null;
+        }
+        async resolve(action,full) {
+            const host = this.host, spec = settings[action];
+            const path = general+'Item/'+spec.section;
+            const store = host._globalDataLoader;
+            await timeout(host.Coherent.call('requestData',general+'UpdateSectionOptionsGeneral',spec.section),2400);
+            const n = get(store,path);
+            if (!Number.isInteger(n) || n<1 || n>500) throw new Error('Missing options');
+            // UpdateSectionOptionsGeneral alone leaves iDefault stale. Always
+            // request the setting row. A changed route or a missed acknowledgement
+            // causes a full enumeration before we trust the value again.
+            const cached=this.routes[action];
+            const index=!full && cached ? Array.from({length:n},(_,i)=>get(store,path+'/'+i))
+                .findIndex(row=>row && row.dataRoute===cached) : -1;
+            let confirmed=false;
+            if (index>=0) {
+                await timeout(host.Coherent.call('requestArrayElements',path,index,1),2400);
+                const row=get(store,path+'/'+index);
+                confirmed=row && row.optionType===0 && row.dataRoute===cached &&
+                    optionAt(store,spec,cached) && get(store,general+'shouldRefresh')!==true;
+            }
+            if (!confirmed) await timeout(host.Coherent.call('requestArrayElements',path,0,n),2400);
+            const found = [];
+            for (let i=0;i<n;i++) {
+                const row = get(store,path+'/'+i);
+                if (!row || row.optionType!==0 || typeof row.dataRoute!=='string') continue;
+                const d = get(store,row.dataRoute);
+                if (d && spec.titles.includes(d.sTitle)) found.push({title:d.sTitle,route:row.dataRoute});
+            }
+            for (const title of spec.titles) {
+                const rows = found.filter(item=>item.title===title);
+                if (!rows.length) continue;
+                if (rows.length===1 && optionAt(store,spec,rows[0].route)) return rows[0].route;
+                break;
+            }
+            return null;
+        }
+        refresh(action,full=false) {
+            if (!Object.prototype.hasOwnProperty.call(settings,action)) return Promise.reject(new Error('Unknown option'));
+            if (this.pending[action]) return this.pending[action];
+            const load = async () => {
+                try { this.routes[action] = await this.resolve(action,full); }
+                catch (_) { this.routes[action] = null; }
+                finally { this.pending[action] = null; }
+                return this.read(action);
+            };
+            return this.pending[action] = load();
+        }
+        async refreshAll() {
+            // MSFS uses one shared General page. Read its sections sequentially.
+            await this.refresh('online');
+            await this.refresh('plates');
+        }
+        async change(action,previous,active) {
+            const before = await this.refresh(action);
+            if (!active() || !before || before.disabled) return 'locked';
+            if (previous && (previous.value!==before.value || previous.title!==before.title)) return 'ready';
+            const value = before.value ? 0 : 1;
+            const d = this.data(action);
+            if (!d || d.sTitle!==before.title || d.iDefault===value ||
+                d.bDisabled!==false || d.bVisible!==true) return 'locked';
+            this.host.LaunchFlowEventToGlobalFlow('VALIDATE',d.strId,value,d.daMetadatas[value],d.strParam);
+            for (const ms of [30,95,220,400,850]) {
+                await pause(ms);
+                if (!active()) return 'unconfirmed';
+                const current = await this.refresh(action,ms>30);
+                if (current && current.title===before.title && current.value===!!value) return 'ready';
+            }
+            return 'unconfirmed';
+        }
+    }
+
+    function controlState(state,action) {
+        if (!state) return {value:null,disabled:true};
+        if (action==='players') {
+            const value = state.current===ids[1] ? true : state.current===ids[0] ? false : null;
+            const target = state.current===ids[0] ? ids[1] : ids[0];
+            return {value, disabled:!state.current || !allowed(state,target),target};
+        }
+        const option = state.settings && state.settings[action];
+        return option ? {value:option.value, disabled:option.disabled || state.blocked} : {value:null,disabled:true};
     }
 
     class FlightBridge {
         constructor(host) {
             this.host = host;
+            this.options = typeof host.LaunchFlowEventToGlobalFlow === 'function' ? new GeneralOptions(host) : null;
             this.listener = null;
             this.owned = false;
             this.connecting = null;
@@ -94,8 +217,29 @@
         }
         read() {
             if (!this.ready) return null;
-            try { return snapshot(this.host._globalDataLoader); }
+            try {
+                const state = snapshot(this.host._globalDataLoader);
+                if (state && this.options) state.settings = {
+                    online:this.options.read('online'), plates:this.options.read('plates')
+                };
+                return state;
+            }
             catch (_) { return null; }
+        }
+        optionsDirty() {
+            return get(this.host._globalDataLoader,general+'shouldRefresh')===true;
+        }
+        async toggleSetting(action,previous,active) {
+            if (!this.options || !['plates','online'].includes(action)) return 'unavailable';
+            const canWrite = () => {
+                const state = this.read();
+                return active() && !!state && !state.blocked;
+            };
+            const result = await this.options.change(action,previous,canWrite);
+            // Turning the master switch off can reset the flight's own mode.
+            // Re-read it, without implicitly selecting a new mode on reconnect.
+            if (action==='online' && active()) await this.refresh();
+            return result;
         }
         refresh() {
             return timeout(this.host.Coherent.call('requestData', root + 'UpdateFlightConditions', ''), 2800);
@@ -136,7 +280,7 @@
         open() {
             if (this.visible) return;
             this.visible = true;
-            this.interval = setInterval(() => this.sync(), 1200);
+            this.interval = setInterval(() => this.sync(), 850);
             return this.refresh();
         }
         hide() {
@@ -151,8 +295,22 @@
             this.hide();
             this.bridge.dispose();
         }
-        sync() {
+        async sync(force=false) {
             if (!this.visible || this.busy) return;
+            const b = this.bridge;
+            const latest = b.read();
+            if (JSON.stringify(latest)!==JSON.stringify(this.state))
+                this.publish(latest,latest?'ready':'unavailable');
+            if (b.options && b.ready && !this.polling &&
+                (force || b.optionsDirty() || Date.now()-this.lastRead>2400)) {
+                const rev = this.revision;
+                this.polling = true;
+                try {
+                    await b.options.refreshAll();
+                    if (rev!==this.revision || this.busy || !this.visible) return;
+                    this.lastRead = Date.now();
+                } finally { this.polling = false; }
+            }
             const state = this.bridge.read();
             if (JSON.stringify(state) !== JSON.stringify(this.state)) {
                 this.publish(state, state ? 'ready' : 'unavailable');
@@ -168,12 +326,35 @@
                 if (rev !== this.revision) return;
                 await this.bridge.refresh();
                 if (rev !== this.revision) return;
+                if (this.bridge.options) await this.bridge.options.refreshAll();
+                if (rev !== this.revision) return;
+                this.lastRead = Date.now();
                 const state = this.bridge.read();
                 this.publish(state, state ? 'ready' : 'unavailable');
             } catch (_) {
                 if (rev === this.revision) this.publish(null, 'unavailable');
             } finally {
                 if (rev === this.revision) this.busy = false;
+            }
+        }
+        async toggle(action) {
+            if (!this.visible || this.busy || !actions.includes(action)) return;
+            const before = this.bridge.read();
+            const row = controlState(before,action);
+            if (row.disabled) return this.publish(before,'locked');
+            if (action==='players') return this.choose(row.target);
+            const rev = ++this.revision;
+            this.busy = true;
+            this.publish(before,'writing',action);
+            let status = 'unconfirmed';
+            try {
+                status = await this.bridge.toggleSetting(action,before.settings[action],()=>rev===this.revision);
+            } catch (_) { /* Do not display a successful write without confirmation. */ }
+            finally {
+                if (rev===this.revision) {
+                    this.busy = false;
+                    this.publish(this.bridge.read(),status);
+                }
             }
         }
         async choose(id) {
@@ -186,6 +367,13 @@
             this.busy = true;
             this.publish(before, 'writing', id);
             try {
+                if (this.bridge.options) {
+                    await this.bridge.options.refresh('online');
+                    if (rev !== this.revision) return;
+                    const fresh = this.bridge.read();
+                    if (!allowed(fresh,id)) return this.publish(fresh,'locked');
+                    if (fresh.current!==before.current) return this.publish(fresh,'ready');
+                }
                 await this.bridge.select(id);
                 if (rev !== this.revision) return;
                 await this.bridge.refresh();
@@ -208,5 +396,5 @@
             }
         }
     }
-    return {ids, snapshot, allowed, FlightBridge, Controller};
+    return {ids, actions, snapshot, allowed, controlState, GeneralOptions, FlightBridge, Controller};
 });

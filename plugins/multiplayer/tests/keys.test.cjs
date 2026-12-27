@@ -97,6 +97,7 @@ test('all installed locales can use the game language independently of the webvi
     for (const tag of tags) {
         const t = text({g_externalVariables:{currentLanguage:tag}},{translate:id=>id});
         assert.ok(t.title && t.details.length===2 && t.modes.length===2);
+        assert.notEqual(t.actions.online,t.actions.players,tag);
         if (tag!=='en-US') assert.notEqual(t.scan,'Bind shortcut');
         if (tag==='zh-CN') assert.equal(t.scan,'绑定快捷键');
     }
@@ -231,4 +232,194 @@ test('per-device query seeds once, routes by id, and disarms without any remaini
     listener([22],{value:rows(1)});
     assert.equal(received,2);
     assert.equal(removed,2);
+});
+
+test('old hotkeys stay on the flight mode and other actions save independently',()=>{
+    let state=JSON.stringify([{device:keys.identity(kb),ids:[162,77]}]);
+    const store={GetStoredData:()=>state,SetStoredData:(name,value)=>{state=value;}};
+    assert.deepEqual(keys.binding(store,kb,'players'),[162,77]);
+    assert.equal(keys.save(store,kb,[77,162],'online'),false);
+    assert.equal(keys.save(store,kb,[164,49],'plates'),false);
+    assert.ok(keys.save(store,kb,[162,78],'online'));
+    assert.ok(keys.save(store,stick,[7],'online'));
+    assert.deepEqual(keys.binding(store,kb,'players'),[162,77]);
+    assert.deepEqual(keys.binding(store,kb,'online'),[162,78]);
+    assert.ok(keys.save(store,kb,[],'players'));
+    assert.deepEqual(keys.binding(store,kb,'online'),[162,78]);
+    assert.deepEqual(keys.binding(store,stick,'online'),[7]);
+});
+
+function gameControls(device=kb) {
+    const store={},writes=[];
+    const name='Toggle nameplates';
+    const native={__Type:'ActionData',info:{gameActionID:2467,gameContextID:40,displayName:name},
+        mapping:[164,49],secondMapping:[162,49],flags:8194,category:1,overrideValue:0};
+    const preset={type:3,fileName:'editable',active:true,locked:false,category:1};
+    const root='Game/Options/Controls/';
+    const h={GetStoredData:()=>'',_globalDataLoader:{getData:path=>({value:store[path]})},
+        Coherent:{translate:id=>id.endsWith('NAMEPLATES_TOGGLE')?name:id,call:async(method,path,raw)=>{
+            assert.equal(method,'requestData');
+            const req=raw?JSON.parse(raw):{};
+            const data=path+'/'+raw;
+            switch(path.slice(root.length)) {
+            case 'FetchAllDevices': store[data]=[device];break;
+            case 'FetchAllActions': store[data]=[{actions:[native]}];break;
+            case 'FetchDeviceKeys':
+                store[data]=rows(7,9,49,77,162,164);break;
+            case 'FetchDevicePresets':
+                store[root+'PresetsLoaded']={deviceID:device.deviceID,general:[preset],category:[],common:[]};break;
+            case 'FetchActionDataFromDevice':
+                assert.equal(req.DeviceID,device.deviceID);
+                assert.equal(req.gameActionID,2467);
+                store[data]=native;break;
+            case 'UpdateAction':
+                writes.push(req);
+                assert.equal(req.CurrentPreset[1].fileName,preset.fileName);
+                assert.equal(req.isSecondary,false);
+                assert.equal(req.ControlFlag,native.flags);
+                assert.equal(req.OverrideValue,native.overrideValue);
+                assert.equal(req.gameActionID,native.info.gameActionID);
+                assert.equal(req.gameContextID,native.info.gameContextID);
+                assert.equal(req.DeviceID,device.deviceID);
+                native.mapping=req.Mapping.slice();break;
+            default:throw new Error('Unexpected control command '+path);
+            }
+            return true;
+        }}};
+    const c=new keys.Controls(h,{connect:async()=>{}});
+    return {c,h,native,preset,writes};
+}
+
+test('MSFS primary writes and clears preserve secondary keys, flags, device and editable preset',async()=>{
+    for (const device of [kb,stick]) {
+        const {c,native,writes}=gameControls(device);
+        const ids=device===kb?[162,77]:[7];
+        const profile=await c.native(device,true);
+        assert.deepEqual(profile.plates,[[164,49],[162,49]]);
+        assert.ok(await c.setNameplates(device,profile,ids));
+        assert.deepEqual(native.mapping,ids);
+        assert.equal(await c.setNameplates(device,profile,[]),false);
+        assert.ok(await c.setNameplates(device,await c.native(device,true),[]));
+        assert.deepEqual(native.mapping,[]);
+        assert.deepEqual(native.secondMapping,[162,49]);
+        assert.equal(writes.length,2);
+    }
+});
+
+test('never change a different command, a stale mapping, a read-only preset or an unknown button',async()=>{
+    for(const change of [
+        t=>{t.preset.fileName='changed';}, t=>{t.preset.type=1;}, t=>{t.preset.locked=true;},
+        t=>{t.preset.active=false;}, t=>{t.native.info.gameActionID=2500;},
+        t=>{t.native.info.displayName='Other';}, t=>{t.native.info.gameContextID=39;},
+        t=>{t.native.category=2;}, t=>{t.native.mapping=[];}, t=>{t.native.secondMapping=[];}
+    ]) {
+        const example=gameControls();
+        const profile=await example.c.native(kb,true);
+        change(example);
+        assert.equal(await example.c.setNameplates(kb,profile,[77]),false);
+        assert.equal(example.writes.length,0);
+    }
+    const {c,writes}=gameControls();
+    const profile=await c.native(kb,true);
+    assert.equal(await c.setNameplates(kb,profile,[163,89]),false);
+    assert.equal(await c.setNameplates(kb,profile,[162,49]),false);
+    assert.equal(await c.setNameplates(kb,profile,[27]),false);
+    assert.equal(writes.length,0);
+});
+
+test('one device uses a single watcher for both custom switches and skips MSFS-owned keys',async t=>{
+    let saved='',feed,registrations=0;
+    const host={GetStoredData:()=>saved,SetStoredData:(name,v)=>{saved=v;},
+        document:{addEventListener(){},removeEventListener(){}},Coherent:{on:()=>({clear(){}})}};
+    const seen=[];
+    const bridge={options:{refresh:async()=>{}},read:()=>({current:q.ids[1],blocked:false,
+        states:{[q.ids[0]]:{disabled:false}}}),refresh:async()=>{},
+        select:async id=>{seen.push(id);},toggleSetting:async a=>{seen.push(a);}};
+    const s=new Service(host,bridge,()=>{});
+    t.after(()=>s.remove());
+    keys.save(host,kb,[77],'online');
+    keys.save(host,kb,[78],'players');
+    s.controls.native=async()=>({reserved:[[78]]});
+    s.controls.devices=async()=>[kb];
+    s.controls.watch=(device,cb)=>{registrations++; feed=cb;cb([{keyID:77,axisID:-1,value:0}]);return ()=>{};};
+    await s.reload();
+    assert.equal(registrations,1);
+    feed(rows(77));feed(rows(77));feed([{keyID:77,axisID:-1,value:0}]);await tick();
+    assert.deepEqual(seen,['online']);
+    s.last=0;
+    feed(rows(78));feed([{keyID:78,axisID:-1,value:0}]);await tick();
+    assert.deepEqual(seen,['online']);
+});
+
+test('short chords arrive on UI_GLOBAL_STORE without waiting for a global event or a poll',async()=>{
+    let changed,detached=false,queries=0;
+    const listener={
+        on(name,cb){assert.equal(name,'OnGlobalValueChanged');changed=cb;},
+        off(name,cb){assert.equal(cb,changed);detached=true;}
+    };
+    const host={
+        Coherent:{on:()=>assert.fail('legacy channel'),call:async()=>{queries++;}},
+        _globalDataLoader:{registerQueryOnChange:()=>15,unregisterQueryOnChange(){},
+            getData:()=>({value:[{keyID:77,axisID:-1,value:0}]})}
+    };
+    const controls=new keys.Controls(host,{listener,connect:async()=>{}});
+    const trigger=new keys.Trigger(kb,[162,164,77]);
+    let changes=0;
+    const stop=controls.watch(kb,data=>{if(trigger.feed(data))changes++;},()=>assert.fail('watch'));
+    await tick();
+    for(let run=0;run<5;run++) {
+        for(const pressed of [[162],[162,164],[162,164,77],[162,164,77],[162,164],[162],[]])
+            changed([15],{value:rows(...pressed)});
+    }
+    stop();
+    assert.equal(queries,1);
+    assert.equal(changes,5);
+    assert.equal(detached,true);
+});
+
+test('a second distinct press during confirmation is applied exactly once, suspension drops queued work',async t=>{
+    let release,count=0;
+    const host={GetStoredData:()=>'',document:{addEventListener(){},removeEventListener(){}},
+        Coherent:{on:()=>({clear(){}})}};
+    const bridge={read:()=>({blocked:false}),toggleSetting:async()=>{
+        count++;
+        if(count===1 || count===3)await new Promise(resolve=>{release=resolve;});
+    }};
+    const service=new Service(host,bridge,()=>{});
+    t.after(()=>service.remove());
+    const first=service.toggle('online');
+    await service.toggle('online');
+    release();
+    await first;
+    await tick();
+    assert.equal(count,2);
+    const next=service.toggle('online');
+    await service.toggle('online');
+    service.edit(true);
+    release();
+    await next;
+    await tick();
+    assert.equal(count,3);
+});
+
+test('controller-only nameplate shortcuts are isolated from MSFS, never active over a native slot',async()=>{
+    const {c,native,preset}=gameControls(stick);
+    native.mapping=[];
+    native.secondMapping=[];
+    preset.locked=true;
+    const profile=await c.native(stick,true);
+    assert.equal(profile.preset,null);
+    assert.equal(keys.localPlates(kb,profile),false);
+    assert.equal(keys.localPlates(mouse,profile),false);
+    assert.equal(keys.localPlates(stick,profile),true);
+    assert.equal(keys.localPlates(stick,null),false);
+    let saved='';
+    const store={GetStoredData:()=>saved,SetStoredData:(name,v)=>{saved=v;}};
+    assert.equal(keys.save(store,stick,[7],'plates'),true);
+    assert.equal(keys.load(store)[0].pluginOnly,true);
+    assert.equal(keys.save(store,stick,[7],'players'),false);
+    native.secondMapping=[7];
+    assert.equal(keys.localPlates(stick,await c.native(stick,true)),false);
+    assert.equal(keys.save(store,stick,[],'plates'),true);
+    assert.equal(saved,'[]');
 });

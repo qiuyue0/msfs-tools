@@ -32,21 +32,34 @@
             </div>
             <div class="qmp-content nodrag">
             <div class="qmp-list" role="group" aria-label="多人玩家">
-                <button type="button" class="qmp-choice" data-mode="MULTIPLAYEROFF" aria-pressed="false" disabled>
-                    <svg class="qmp-icon" viewBox="0 0 32 32" aria-hidden="true">
-                        <path d="M6 6l20 20M11.5 7.2a5.5 5.5 0 0 1 8 7.6M10.5 11a5.5 5.5 0 0 0 5.5 5.5M6 26v-1.3c0-3.7 4.8-6 10-6h2M23.5 20.4Q26 22 26 24.8v1.3"/>
-                    </svg>
-                    <span class="qmp-text"><strong>关闭</strong><span class="qmp-detail">仅显示小组成员</span></span>
-                    <span class="qmp-affordance" aria-hidden="true"></span>
-                </button>
-                <button type="button" class="qmp-choice" data-mode="MULTIPLAYERALL" aria-pressed="false" disabled>
-                    <svg class="qmp-icon" viewBox="0 0 32 32" aria-hidden="true">
-                        <circle cx="12.6" cy="10.6" r="5.3"/>
-                        <path d="M3.2 26v-2c0-3.6 4.3-5.7 9.4-5.7S22 20.4 22 24v2H3.2ZM21 6a5.1 5.1 0 0 1 .1 9.8M24 19c3 .8 4.8 2.5 4.8 5v2h-3"/>
-                    </svg>
-                    <span class="qmp-text"><strong>所有玩家</strong><span class="qmp-detail">显示所有开启多人游戏的玩家</span></span>
-                    <span class="qmp-affordance" aria-hidden="true"></span>
-                </button>
+                <div class="qmp-row">
+                    <button type="button" class="qmp-choice" data-action="online" role="switch" aria-checked="false" disabled>
+                        <svg class="qmp-icon" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="12"/><ellipse cx="16" cy="16" rx="5.2" ry="12"/><path d="M5 11.5h22M5 20.5h22"/></svg>
+                        <span class="qmp-text"><strong>多人联机</strong><span class="qmp-detail"></span></span>
+                        <span class="qmp-track" aria-hidden="true"><span></span></span>
+                    </button>
+                    <button type="button" class="qmp-shortcut" hidden><span></span></button>
+                </div>
+                <div class="qmp-row">
+                    <button type="button" class="qmp-choice" data-action="players" role="switch" aria-checked="false" disabled>
+                        <svg class="qmp-icon" viewBox="0 0 32 32" aria-hidden="true"><circle cx="12.6" cy="10.6" r="5.3"/><path d="M3.2 26v-2c0-3.6 4.3-5.7 9.4-5.7S22 20.4 22 24v2H3.2ZM21 6a5.1 5.1 0 0 1 .1 9.8M24 19c3 .8 4.8 2.5 4.8 5v2h-3"/></svg>
+                        <span class="qmp-text"><strong>多人游戏</strong><span class="qmp-detail"></span></span>
+                        <span class="qmp-track" aria-hidden="true"><span></span></span>
+                    </button>
+                    <button type="button" class="qmp-shortcut" hidden><span></span></button>
+                    <div class="qmp-live" hidden>
+                        <button type="button" data-mode="MULTIPLAYEROFF"></button>
+                        <button type="button" data-mode="MULTIPLAYERALL"></button>
+                    </div>
+                </div>
+                <div class="qmp-row">
+                    <button type="button" class="qmp-choice" data-action="plates" role="switch" aria-checked="false" disabled>
+                        <svg class="qmp-icon" viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="6" width="26" height="18" rx="2"/><circle cx="11" cy="12.5" r="2.6"/><path d="M6.8 20c0-4.7 8.4-4.7 8.4 0M19 12h6m-6 5h4M12 27h8"/></svg>
+                        <span class="qmp-text"><strong>玩家铭牌</strong><span class="qmp-detail"></span></span>
+                        <span class="qmp-track" aria-hidden="true"><span></span></span>
+                    </button>
+                    <button type="button" class="qmp-shortcut" hidden><span></span></button>
+                </div>
             </div>
             <div class="qmp-footer" hidden>
                 <span id="qmp-status" role="status" aria-live="polite">正在读取飞行条件…</span>
@@ -55,6 +68,11 @@
                 </button>
             </div>
             <div id="qmp-settings" role="group" hidden>
+                <button id="qmp-action" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="qmp-options">
+                    <span id="qmp-action-name"></span>
+                    <span class="qmp-caret"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg></span>
+                </button>
+                <div id="qmp-options" role="listbox" hidden></div>
                 <button id="qmp-device" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="qmp-devices">
                     <span id="qmp-device-name"></span>
                     <span class="qmp-caret"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg></span>

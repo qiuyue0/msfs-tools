@@ -1,4 +1,4 @@
-/* Offline visual + interaction checks for the complete two-mode panel. */
+/* Offline visual + interaction checks for the complete multiplayer panel. */
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
@@ -39,6 +39,37 @@ function stub(locale) {
         [root+'FlightConditions']:{multiplayer:players},
         'Elements/FlightConditions/InteractionBlocked':false
     };
+    const general='Game/Options/General/';
+    window.optionWrites=[];
+    window.options={};
+    for(const [name,section,token,n] of [
+        ['online','MENU_OPTIONS_DATA','DATA_MULTIPLAYER',1],
+        ['plates','MENU_OPTIONS_FLIGHT_INTERFACE','AIR_TRAFFIC_SHOW_NAMEPLATES',2],
+        ['marine','MENU_OPTIONS_FLIGHT_INTERFACE','MARINE_TRAFFIC_SHOW_NAMEPLATES',3]]) {
+        const path=general+'Item/'+section;
+        const strId='OptionsGeneralItemGUID_{00000000-1111-2222-3333-00000000000'+n+'}';
+        const route=(path+'/'+strId).toUpperCase();
+        const index=data[path]||0;
+        data[path]=index+1;
+        data[path+'/'+index]={optionType:0,dataRoute:route};
+        data[route]=window.options[name]={strId,__Type:'ListButtonData',sTitle:'TT:MENU.'+token,iDefault:n===3?0:1,
+            daChoices:['TT:MENU.OFF','TT:MENU.ON'],daMetadatas:['',''],bVisible:true,bDisabled:false,strParam:''};
+    }
+    window.LaunchFlowEventToGlobalFlow=(op,id,val)=>{
+        const name=Object.keys(options).find(i=>options[i].strId===id);
+        if (op!=='VALIDATE'||!['online','plates'].includes(name)) throw new Error('Unexpected option');
+        optionWrites.push([name,val]);
+        options[name].iDefault=val;
+        if(name==='online'&&!val) players.forEach(p=>{p.selected=p.id==='MULTIPLAYEROFF';});
+    };
+    window.nativeKey=[164,49];
+    window.controllerKey=[];
+    window.nativeWrites=[];
+    const nativeRow=id=>({
+        __Type:'ActionData',info:{displayName:window.Coherent.translate('TT:INPUT.KEY_UI_DISPLAY_NAMEPLATES_TOGGLE'),
+            gameContextID:40,gameActionID:2467},flags:8194,category:1,overrideValue:0,
+        mapping:id===0?window.nativeKey:id===9?window.controllerKey:[],secondMapping:[]
+    });
     const devices=[
         {deviceID:0,deviceType:2,displayName:locale==='zh-CN'?'键盘':'Keyboard',rawName:'Keyboard',active:true},
         {deviceID:7,deviceType:5,displayName:'MOZA AB9 FFB Base',rawName:'Unknown Device',active:true},
@@ -48,7 +79,7 @@ function stub(locale) {
         {deviceID:1,deviceType:3,displayName:locale==='zh-CN'?'鼠标':'Mouse',rawName:'Mouse',active:true}
     ];
     const key = (id,title,value=0)=>({keyID:id,axisID:-1,value,hTML:"<device-button data-buttondesc='"+title+"'></device-button>"});
-    const kb=[key(162,'Ctrl'),key(57,'9'),key(77,'m'),key(27,'Esc')];
+    const kb=[key(162,'Ctrl'),key(164,'Alt'),key(49,'1'),key(57,'9'),key(77,'m'),key(27,'Esc')];
     const hw=[key(0,'BUTTON 1',1),key(7,'BUTTON 8'),key(9,'BUTTON 10')];
     const events = new Map();
     let next=0;
@@ -85,7 +116,8 @@ function stub(locale) {
         'MENU.INPUTKEY_TITLE':'按下按键或组合键','GENERIC.CLOSE':'关闭'
     };
     window.Coherent={
-        translate:id=>locale==='zh-CN'?zh[id.slice(3)]||id:id,
+        translate:id=>id==='TT:INPUT.KEY_UI_DISPLAY_NAMEPLATES_TOGGLE'?
+            (locale==='zh-CN'?'切换名牌显示':'Toggle nameplates'):locale==='zh-CN'?zh[id.slice(3)]||id:id,
         trigger:(name,channel,topic,payload)=>emit(topic,JSON.parse(payload)),
         on:(name,cb)=>{
             if (!events.has(name)) events.set(name,new Set());
@@ -93,14 +125,32 @@ function stub(locale) {
             return {clear:()=>events.get(name).delete(cb)};
         },
         call:async function(method,path,input) {
+            if (method==='requestArrayElements') return data[path];
+            if (path===general+'UpdateSectionOptionsGeneral') return true;
             if (method!=='requestData') throw new Error('Unexpected method');
             if (path.indexOf('Game/Options/Controls/')===0) {
                 const dest=path+'/'+input;
                 if (path.endsWith('/FetchAllDevices')) data[dest]=devices;
                 else if (path.endsWith('/FetchDeviceKeys')) data[dest]=JSON.parse(input).DeviceID===0?kb:hw;
+                else if (path.endsWith('/FetchDevicePresets')) {
+                    const id=JSON.parse(input).DeviceID;
+                    data['Game/Options/Controls/PresetsLoaded']={deviceID:id,category:[],common:[],
+                        general:[{category:1,type:3,active:true,locked:!!window.locked,fileName:'demo'+id}]};
+                }
+                else if (path.endsWith('/FetchActionDataFromDevice')) data[dest]=nativeRow(JSON.parse(input).DeviceID);
+                else if (path.endsWith('/UpdateAction')) {
+                    const arg=JSON.parse(input);
+                    if(arg.isSecondary!==false||arg.gameActionID!==2467||arg.gameContextID!==40||
+                        arg.ControlFlag!==8194||arg.CurrentPreset[1].fileName!=='demo'+arg.DeviceID)
+                        throw new Error('Unexpected native write');
+                    window.nativeWrites.push([arg.DeviceID,arg.Mapping]);
+                    if(arg.DeviceID===0)window.nativeKey=arg.Mapping;
+                    else if(arg.DeviceID===9)window.controllerKey=arg.Mapping;
+                    else throw new Error('Unexpected device');
+                }
                 else if (path.endsWith('/FetchAllActions')) {
                     if (window.waitForConflict) await window.waitForConflict;
-                    data[dest]=[{actions:[{
+                    data[dest]=[{actions:[nativeRow(JSON.parse(input).DeviceID),{
                         info:{displayName:locale==='zh-CN'?'自动定向机':'ADF'},mapping:[],secondMapping:[162,57]
                     }]}];
                 }
@@ -170,6 +220,8 @@ async function nativeLocales(browser,folder) {
         }
         await page.evaluate(()=>document.querySelector('ingamepanel-qymultiplayer').localize());
         await checks(tag,'main');
+        assert.notEqual(await page.locator('[data-action=online] strong').innerText(),
+            await page.locator('[data-action=players] strong').innerText(),tag);
         await page.evaluate(()=>document.querySelector('ingamepanel-qymultiplayer').keys.show());
         await checks(tag,'picker');
         await page.evaluate(()=>{
@@ -213,7 +265,9 @@ async function nativeLocales(browser,folder) {
             });
             await page.addScriptTag({content:read('service.js')});
             const pick=sel=>page.locator(sel);
-            const selected=()=>pick('[aria-pressed=true]').getAttribute('data-mode');
+            const toggle=id=>pick('[data-action="'+id+'"]');
+            const checked=async id=>await toggle(id).getAttribute('aria-checked')==='true';
+            const selected=async()=>await checked('players')?'MULTIPLAYERALL':'MULTIPLAYEROFF';
             const wait=()=>page.waitForSelector('#qmp[aria-busy=false]');
             const openSettings=async()=>{
                 await pick('#qmp-bind').click();
@@ -234,8 +288,8 @@ async function nativeLocales(browser,folder) {
                 const issues=await page.evaluate(()=>{
                     const bugs=[],frame=document.querySelector('ingame-ui').getBoundingClientRect();
                     const device=document.querySelector('#qmp-device').getBoundingClientRect();
-                    const arrow=document.querySelector('.qmp-caret').getBoundingClientRect();
-                    const symbol=document.querySelector('.qmp-caret svg').getBoundingClientRect();
+                    const arrow=document.querySelector('#qmp-device .qmp-caret').getBoundingClientRect();
+                    const symbol=document.querySelector('#qmp-device .qmp-caret svg').getBoundingClientRect();
                     if (device.height && (Math.abs(device.height-arrow.height)>1 ||
                         Math.abs(arrow.height-arrow.width)>1 || Math.abs(device.top-arrow.top)>1 ||
                         Math.abs(device.right-arrow.right)>1 ||
@@ -258,7 +312,12 @@ async function nativeLocales(browser,folder) {
             };
             await wait();
             assert.equal(await selected(),'MULTIPLAYERALL');
-            assert.equal(await pick('[data-mode]').count(),2);
+            assert.equal(await pick('[role=switch]').count(),3);
+            assert.equal(await checked('online'),true);
+            assert.equal(await checked('plates'),true);
+            assert.equal(await pick('[data-action=players] strong').innerText(),lang==='zh-CN'?'多人游戏':'Multiplayer');
+            assert.equal(await pick('[data-action=players] .qmp-detail').innerText(),lang==='zh-CN'?'所有玩家':'All players');
+            await page.waitForSelector('.qmp-shortcut:visible');
             assert.equal(await pick('#qmp-time,#qmp-weather').count(),0);
             for(const [h,w] of sizes) {
                 await size(h,w);
@@ -276,12 +335,70 @@ async function nativeLocales(browser,folder) {
                 await pick('#qmp-back').click();
             }
             await size(1080,34);
+            await toggle('plates').click();
+            await wait();
+            assert.equal(await checked('plates'),false);
+            await toggle('plates').click();
+            await wait();
+            assert.equal(await checked('plates'),true);
+            await toggle('online').click();
+            await wait();
+            assert.equal(await checked('online'),false);
+            assert.ok(await toggle('players').isDisabled());
+            await toggle('online').click();
+            await wait();
+            assert.equal(await checked('online'),true);
+            assert.equal(await selected(),'MULTIPLAYEROFF');
+            assert.deepEqual(await page.evaluate(()=>window.optionWrites),[
+                ['plates',0],['plates',1],['online',0],['online',1]]);
+            assert.equal(await page.evaluate(()=>options.marine.iDefault),0);
+            await page.evaluate(()=>{
+                const c=document.querySelector('ingamepanel-qymultiplayer').control;
+                raw['Game/CurrentFlight/FlightConditions'].multiplayer.forEach(p=>{p.selected=p.id==='MULTIPLAYERLIVE';});
+                c.sync();
+            });
+            await page.waitForSelector('.qmp-live:visible');
             await pick('[data-mode=MULTIPLAYEROFF]').click();
             await wait();
             assert.equal(await selected(),'MULTIPLAYEROFF');
-            await pick('[data-mode=MULTIPLAYERALL]').click();
+            await toggle('players').click();
             await wait();
-            await pick('[data-mode=MULTIPLAYERALL]').click();
+            assert.equal(await selected(),'MULTIPLAYERALL');
+            await pick('.qmp-shortcut:visible').click();
+            await page.waitForSelector('#qmp-key:enabled');
+            assert.equal(await pick('#qmp-key').innerText(),'Alt + 1');
+            assert.ok(await pick('#qmp-clear').isEnabled());
+            await page.waitForSelector('#qmp-message:not(.caution)');
+            await take('native');
+            await pick('#qmp-key').click();
+            await page.evaluate(()=>{dispatchButton(0,[77]);dispatchButton(0,[77,27]);dispatchButton(0,[]);});
+            assert.equal(await page.evaluate(()=>nativeWrites.length),0);
+            await pick('#qmp-clear').click();
+            await page.waitForSelector('#qmp-key:enabled');
+            assert.deepEqual(await page.evaluate(()=>nativeKey),[]);
+            await pick('#qmp-key').click();
+            await page.evaluate(()=>{dispatchButton(0,[164,49]);dispatchButton(0,[]);});
+            await page.waitForSelector('#qmp-key:enabled');
+            assert.deepEqual(await page.evaluate(()=>nativeWrites),[[0,[]],[0,[164,49]]]);
+            assert.deepEqual(await page.evaluate(()=>QYKeys.load(window)),[]);
+            assert.equal(await page.evaluate(()=>watchCount()),0);
+            await page.evaluate(async()=>{
+                nativeKey=[162,77];
+                await document.querySelector('ingamepanel-qymultiplayer').keys.syncProfile();
+            });
+            assert.equal(await pick('#qmp-key').innerText(),'Ctrl + M');
+            await page.evaluate(async()=>{
+                nativeKey=[164,49];
+                await document.querySelector('ingamepanel-qymultiplayer').keys.syncProfile();
+            });
+            assert.equal(await page.evaluate(()=>window.saveCalls),0);
+            await pick('#qmp-action').click();
+            await take('actions');
+            assert.equal(await pick('#qmp-options [role=option]').count(),3);
+            await pick('[data-binding=online]').click();
+            await page.waitForSelector('#qmp-key:enabled');
+            assert.match(await pick('#qmp-key').innerText(),/未分配|Unassigned/);
+            await pick('#qmp-back').click();
             await pick('.qy-fold').click();
             assert.ok(await pick('.qy-restore').isVisible());
             assert.ok(await page.evaluate(()=>!document.querySelector('ingamepanel-qymultiplayer').control.interval));
@@ -442,8 +559,59 @@ async function nativeLocales(browser,folder) {
             assert.match(await pick('#qmp-message').innerText(),/已清空|Cleared/);
             await page.waitForFunction(()=>document.querySelector('ingamepanel-qymultiplayer-keys').service.stops.length===0);
             await page.evaluate(()=>{dispatchButton(9,[0,7]);dispatchButton(9,[0]);});
+            const chooseAction=async id=>{
+                await pick('#qmp-action').click();
+                await pick('[data-binding='+id+']').click();
+                await waitKey();
+            };
+            await chooseAction('online');
+            await listen();
+            await page.evaluate(()=>{dispatchButton(9,[0,7]);dispatchButton(9,[0]);});
+            await waitKey();
+            await chooseAction('plates');
+            await listen();
+            await page.evaluate(()=>{dispatchButton(9,[0,7]);dispatchButton(9,[0]);});
+            await page.waitForSelector('#qmp-message.caution');
+            assert.deepEqual(await saved(),[[7]]);
+            await listen();
+            await page.evaluate(()=>{dispatchButton(9,[0,9]);dispatchButton(9,[0]);});
+            await waitKey();
+            assert.deepEqual(await saved(),[[7]]);
+            assert.deepEqual(await page.evaluate(()=>nativeWrites.at(-1)),[9,[9]]);
+            await page.waitForFunction(()=>window.watchCount()===1);
             await pick('.qy-close').click();
+            await page.evaluate(()=>{dispatchButton(9,[0,9]);dispatchButton(9,[0]);});
+            assert.equal(await page.evaluate(()=>options.plates.iDefault),1);
+            await page.evaluate(()=>{dispatchButton(9,[0,7]);dispatchButton(9,[0]);});
+            await page.waitForFunction(()=>options.online.iDefault===0);
             assert.equal(await pick('#qmp').isVisible(),false);
+            await page.evaluate(()=>{
+                delete raw['Game/Options/Controls/PresetsLoaded'];
+                window.locked=true;
+                window.controllerKey=[];
+                document.querySelector('#PANEL_QY_MULTIPLAYER').classList.remove('panelInvisible');
+            });
+            await wait();
+            await openSettings();
+            await pick('#qmp-action').click();
+            await pick('[data-binding=plates]').click();
+            await page.waitForFunction(()=>!document.querySelector('ingamepanel-qymultiplayer').keys.busy);
+            assert.ok(await pick('#qmp-key').isDisabled());
+            await pick('#qmp-device').click();
+            await pick('#qmp-devices [data-index="3"]').click();
+            await waitKey();
+            assert.match(await pick('#qmp-message').innerText(),/仅插件|Add-on only/);
+            await take('plugin-only');
+            const previous=await page.evaluate(()=>nativeWrites.length);
+            await listen();
+            await page.evaluate(()=>{dispatchButton(9,[0,9]);dispatchButton(9,[0]);});
+            await waitKey();
+            assert.deepEqual(await saved(),[[7],[9]]);
+            assert.equal(await page.evaluate(()=>nativeWrites.length),previous);
+            await page.waitForFunction(()=>window.watchCount()===1);
+            await pick('.qy-close').click();
+            await page.evaluate(()=>{dispatchButton(9,[0,9]);dispatchButton(9,[0]);});
+            await page.waitForFunction(()=>options.plates.iDefault===0);
             assert.deepEqual(await page.evaluate(()=>window.writes),['MULTIPLAYEROFF','MULTIPLAYERALL','MULTIPLAYEROFF']);
             await page.close();
         }

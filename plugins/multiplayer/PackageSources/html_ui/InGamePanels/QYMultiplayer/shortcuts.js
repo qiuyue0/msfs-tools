@@ -47,7 +47,7 @@
             this.notify = notify || (()=>announce(host,'changed'));
             this.stops = [];
             this.epoch = 0;
-            this.last = 0;
+            this.queued = null;
             this.busy = false;
             this.onStore = () => this.reload();
             this.channel = listen(host,msg=>{
@@ -60,6 +60,7 @@
         }
         clear() {
             ++this.epoch;
+            this.queued = null;
             clearTimeout(this.retry);
             this.stops.splice(0).forEach(stop=>stop());
         }
@@ -87,34 +88,61 @@
             try {
                 const devices = await this.controls.devices();
                 if (this.epoch !== rev) return;
+                // Warm the option route and resolve native conflicts at binding
+                // load time. No enumeration of the full Control list on keydown.
+                if (this.bridge.options) {
+                    await this.bridge.options.refresh('online');
+                    if (config.some(x=>keys.actionOf(x)==='plates')) await this.bridge.options.refresh('plates');
+                }
+                if (this.epoch !== rev) return;
                 let missing = false;
-                for (const record of config) {
-                    const matches = devices.filter(d=>keys.identity(d)===record.device);
+                for (const name of new Set(config.map(r=>r.device))) {
+                    const matches = devices.filter(d=>keys.identity(d)===name);
                     if (matches.length !== 1) { missing = true; continue; }
                     const d = matches[0];
-                    if (!keys.valid(d,record.ids)) continue;
-                    const edge = new keys.Trigger(d,record.ids);
+                    const profile=await this.controls.native(d);
+                    if (this.epoch!==rev) return;
+                    const bindings = config.filter(r=>r.device===name && keys.valid(d,r.ids) &&
+                        (keys.actionOf(r)!=='plates' || keys.localPlates(d,profile)) &&
+                        !(profile && profile.reserved.some(chord=>keys.matches(chord,r.ids))))
+                        .sort((a,b)=>b.ids.length-a.ids.length)
+                        .map(r=>({action:keys.actionOf(r),edge:new keys.Trigger(d,r.ids)}));
+                    if (!bindings.length) continue;
+                    // One subscription per device. Feed every latch, even if a
+                    // longer chord has won this frame on a controller.
                     this.stops.push(this.controls.watch(d,rows=>{
                         if (this.epoch !== rev) return;
                         if (!rows.length) { this.reloadSoon(4000); return; }
-                        if (edge.feed(rows)) this.toggle();
+                        const hit = bindings.filter(entry=>entry.edge.feed(rows))[0];
+                        if (hit) this.toggle(hit.action);
                     },()=>this.reloadSoon(4000)));
                 }
                 if (missing) this.reloadSoon(8000);
             } catch (_) { if (this.epoch === rev) this.reloadSoon(4000); }
         }
-        async toggle() {
-            const now = Date.now();
-            if (this.busy || this.suspended || this.destroyed || now-this.last<400) return;
+        async toggle(action='players') {
+            if (!q.actions.includes(action) || this.suspended || this.destroyed) return;
             const doc = this.host.document;
             if (doc.activeElement && (/^(INPUT|TEXTAREA)$/.test(doc.activeElement.tagName) ||
                 doc.activeElement.isContentEditable)) return;
             const initial = this.bridge.read();
             if (initial && initial.blocked) return;
+            // Trigger already requires a release and a fresh down edge. Keep
+            // a quick second press while MSFS is confirming the first one.
+            if (this.busy) {
+                this.queued=this.queued===action ? null : action;
+                return;
+            }
             const rev = this.epoch;
             this.busy = true;
-            this.last = now;
             try {
+                const active = () => rev===this.epoch && !this.destroyed && !this.suspended;
+                if (action!=='players') {
+                    await this.bridge.toggleSetting(action,null,active);
+                    return;
+                }
+                if (this.bridge.options) await this.bridge.options.refresh('online');
+                if (!active()) return;
                 await this.bridge.refresh();
                 const state = this.bridge.read();
                 if (rev !== this.epoch || !state || !state.current || state.blocked) return;
@@ -131,8 +159,11 @@
                 }
             } catch (_) { /* Always re-read the real selection. */ }
             finally {
-                if (!this.destroyed) this.notify();
                 this.busy = false;
+                if (!this.destroyed) this.notify();
+                const next = this.queued;
+                this.queued = null;
+                if (next && rev===this.epoch) this.toggle(next);
             }
         }
         remove() {
@@ -157,6 +188,10 @@
             this.devices = [];
             this.allKeys = [];
             this.index = 0;
+            this.action = 'players';
+            this.shortcuts = {};
+            this.previewRev = 0;
+            this.profile = null;
             this.draft = [];
             this.editing = false;
             this.t = view.strings;
@@ -164,7 +199,7 @@
             this.list = body.querySelector('.qmp-list');
             this.panel = body.querySelector('#qmp-settings');
             this.el = {};
-            for (const id of ['device','devices','device-name','scan','key','message','back','clear']) {
+            for (const id of ['action','action-name','options','device','devices','device-name','scan','key','message','back','clear']) {
                 this.el[id] = body.querySelector('#qmp-'+id);
             }
             const el = this.el;
@@ -185,30 +220,8 @@
             this.headerWatch = new MutationObserver(this.attach);
             this.headerWatch.observe(view.frame,{childList:true,subtree:true});
             this.attach();
-            el.device.onclick = () => this.dropdown(!this.expanded);
-            el.device.onkeydown = e => {
-                if (e.key==='ArrowDown' || e.key==='ArrowUp') {
-                    e.preventDefault();
-                    this.dropdown(true);
-                    const active = el.devices.querySelector('[aria-selected=true]');
-                    if (active) active.focus();
-                } else if (e.key==='Escape' && this.expanded) {
-                    e.preventDefault();
-                    this.dropdown(false);
-                }
-            };
-            el.devices.onkeydown = e => {
-                if (e.key==='Escape') {
-                    e.preventDefault();
-                    this.dropdown(false);
-                    el.device.focus();
-                } else if (e.key==='ArrowUp' || e.key==='ArrowDown') {
-                    e.preventDefault();
-                    const items=Array.from(el.devices.querySelectorAll('button:not(:disabled)'));
-                    const index=items.indexOf(e.target)+(e.key==='ArrowDown'?1:-1);
-                    if (items.length) items[(index+items.length)%items.length].focus();
-                }
-            };
+            this.attachList(el.action,el.options,'action');
+            this.attachList(el.device,el.devices,'device');
             el.key.innerHTML = '<span></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 15.7 16.8 3a1.4 1.4 0 0 1 2 0l2.2 2.2a1.4 1.4 0 0 1 0 2L8.3 20 3 21zM14.6 5.3l4.1 4.1"/></svg>';
             this.keyLabel = el.key.querySelector('span');
             // A user can release the chord between mouse-down and click on
@@ -244,15 +257,114 @@
                 }
             };
             this.channel = listen(host,msg=>{
-                if (msg === 'changed' && view.control) view.control.sync();
+                if (msg === 'changed' && view.control) view.control.sync(true);
             });
             this.localize(view.strings);
         }
         get device() { return this.devices[this.index]; }
+        get pluginOnly() {
+            // Only offer this explicit fallback on a controller without an
+            // MSFS toggle slot in use. Never redirect a keyboard preset edit.
+            return this.action==='plates' && keys.localPlates(this.device,this.profile) &&
+                (!this.profile.preset || keys.binding(this.host,this.device,'plates').length>0);
+        }
+        get nativeSlot() { return this.action==='plates' && !this.pluginOnly; }
         get saved() {
-            if (!this.device) return [];
-            const record = keys.load(this.host).find(r=>r.device===keys.identity(this.device));
-            return record ? record.ids : [];
+            if (this.nativeSlot) {
+                const item=this.profile && this.profile.action;
+                return item ? item.primary : [];
+            }
+            return this.device ? keys.binding(this.host,this.device,this.action) : [];
+        }
+        get readOnly() {
+            return this.nativeSlot && !(this.profile && this.profile.action && this.profile.preset);
+        }
+        attachList(button,list,kind) {
+            button.onclick = () => this.dropdown(this.expanded===kind ? false : kind);
+            button.onkeydown = e => {
+                if (e.key==='ArrowDown' || e.key==='ArrowUp') {
+                    e.preventDefault();
+                    this.dropdown(kind);
+                    const active = list.querySelector('[aria-selected=true]');
+                    if (active) active.focus();
+                } else if (e.key==='Escape' && this.expanded) {
+                    e.preventDefault();
+                    this.dropdown(false);
+                }
+            };
+            list.onkeydown = e => {
+                if (e.key==='Escape') {
+                    e.preventDefault();
+                    this.dropdown(false);
+                    button.focus();
+                } else if (e.key==='ArrowUp' || e.key==='ArrowDown') {
+                    e.preventDefault();
+                    const items=Array.from(list.querySelectorAll('button:not(:disabled)'));
+                    const index=items.indexOf(e.target)+(e.key==='ArrowDown'?1:-1);
+                    if (items.length) items[(index+items.length)%items.length].focus();
+                }
+            };
+        }
+        // Closed and folded panels issue no control-profile requests. Native
+        // bindings are displayed, never copied to the add-on's saved chords.
+        startPreview() {
+            if (this.previewTimer) return;
+            this.preview();
+            this.previewTimer = setInterval(()=>{
+                if (this.editing) this.syncProfile();
+                else this.preview();
+            },10000);
+        }
+        stopPreview() {
+            ++this.previewRev;
+            clearInterval(this.previewTimer);
+            this.previewTimer = null;
+        }
+        async preview() {
+            if (this.editing || !this.view.control || !this.view.control.visible) return;
+            const rev = ++this.previewRev;
+            const active = () => rev===this.previewRev && !this.editing && this.view.control && this.view.control.visible;
+            const result = {};
+            try {
+                const devices = await this.controls.devices();
+                const saved = keys.load(this.host);
+                for (const d of devices) {
+                    if (!active()) return;
+                    const device = keys.identity(d);
+                    const records = saved.filter(r=>r.device===device && keys.valid(d,r.ids));
+                    if (!records.length && result.plates) continue;
+                    const profile = await this.controls.native(d);
+                    if (!active()) return;
+                    const native = profile && profile.plates[0];
+                    if (!records.length && !native) continue;
+                    const rows = await this.controls.fetch('FetchDeviceKeys',d);
+                    const entry = ids => ({device,label:keys.labels(rows,ids)});
+                    if (native && !result.plates) result.plates=entry(native);
+                    for (const item of records) {
+                        const name=keys.actionOf(item);
+                        if (name==='plates' && !keys.localPlates(d,profile)) continue;
+                        if (profile && profile.reserved.some(ids=>keys.matches(ids,item.ids))) continue;
+                        if (!result[name]) result[name]=entry(item.ids);
+                    }
+                }
+            } catch (_) { /* An input device may have been removed. */ }
+            if (!active()) return;
+            this.shortcuts=result;
+            this.view.paint(this.view.control.state,this.view.control.status,this.view.target);
+        }
+        async syncProfile() {
+            if (this.busy || this.scanning || this.expanded || this.checking || !this.device ||
+                this.syncing || this.pluginOnly) return;
+            const rev=this.rev;
+            this.syncing=true;
+            const profile=await this.controls.native(this.device,this.action==='plates');
+            this.syncing=false;
+            if (rev!==this.rev || !this.editing || this.scanning) return;
+            if (JSON.stringify(profile)!==JSON.stringify(this.profile)) {
+                this.profile=profile;
+                this.draft=this.saved.slice();
+                await this.check();
+            }
         }
         localize(text) {
             this.t = text;
@@ -260,10 +372,11 @@
             this.nav.title = this.editing ? text.back : text.settings;
             this.nav.setAttribute('aria-label',this.nav.title);
             this.nav.setAttribute('aria-expanded',String(this.editing));
+            el.options.setAttribute('aria-label',text.scan);
             el.devices.setAttribute('aria-label',text.devices);
             el.back.textContent = text.back;
             el.clear.textContent = text.clear;
-            this.panel.setAttribute('aria-label',text.toggle);
+            this.panel.setAttribute('aria-label',text.scan);
             if (this.editing) this.paint();
         }
         suspend(on) {
@@ -276,9 +389,11 @@
                 if (on) this.renew = setInterval(()=>announce(this.host,'editing'),3000);
             }
         }
-        async show() {
+        async show(action='players',preferred) {
             if (this.editing || !this.view.control.visible) return;
             if (!this.service) ensureService(this.host,this.view.control.bridge);
+            ++this.previewRev;
+            this.action = q.actions.includes(action) ? action : 'players';
             this.editing = true;
             this.cleared = false;
             this.list.hidden = true;
@@ -295,7 +410,8 @@
                 this.devices = devices;
                 if (!devices.length) throw new Error('No devices');
                 const stored = keys.load(this.host);
-                const current = devices.findIndex(d=>stored.some(r=>r.device===keys.identity(d)));
+                const current = devices.findIndex(d=>preferred ? preferred===keys.identity(d) :
+                    stored.some(r=>r.device===keys.identity(d) && keys.actionOf(r)===this.action));
                 await this.select(current < 0 ? 0 : current);
             } catch (_) {
                 if (rev !== this.rev) return;
@@ -319,38 +435,50 @@
             this.allKeys = [];
             this.draft = [];
             this.view.fit();
-            this.view.control.sync();
+            this.view.control.sync(true);
+            this.preview();
         }
         dropdown(expand) {
             if (expand && (!this.editing || this.scanning || !this.devices.length)) return;
             const e = this.el;
-            this.expanded = !!expand;
-            e.device.setAttribute('aria-expanded',String(this.expanded));
-            this.panel.classList.toggle('choosing',this.expanded);
-            e.devices.hidden = !this.expanded;
-            e.devices.textContent = '';
+            this.expanded = expand===true ? 'device' : expand;
+            const actions = this.expanded==='action';
+            const list = actions ? e.options : e.devices;
+            e.action.setAttribute('aria-expanded',String(actions));
+            e.device.setAttribute('aria-expanded',String(this.expanded==='device'));
+            this.panel.classList.toggle('choosing',!!this.expanded);
+            e.options.hidden = !actions;
+            e.device.hidden = actions;
+            e.devices.hidden = this.expanded!=='device';
+            e.options.textContent = e.devices.textContent = '';
             if (this.expanded) {
-                this.devices.forEach((d,index)=>{
+                const values = actions ? q.actions : this.devices;
+                values.forEach((value,index)=>{
+                    const name = actions ? this.t.actions[value] : value.displayName;
+                    const selected = actions ? value===this.action : index===this.index;
                     const option = this.host.document.createElement('button');
                     option.type = 'button';
                     option.className = 'qmp-device-option';
                     option.setAttribute('role','option');
-                    option.setAttribute('aria-selected',String(index===this.index));
+                    option.setAttribute('aria-selected',String(selected));
                     option.dataset.index = String(index);
+                    if (actions) option.dataset.binding=value;
                     option.innerHTML = '<span></span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10l4 4 8-9"/></svg>';
-                    option.firstElementChild.textContent=d.displayName;
-                    option.title = d.displayName;
+                    option.firstElementChild.textContent=name;
+                    option.title = name;
                     option.onclick=()=>{
                         this.dropdown(false);
-                        if (index!==this.index) this.select(index);
+                        if (selected) return;
+                        if (actions) this.action=value;
+                        this.select(actions ? this.index : index);
                     };
-                    e.devices.appendChild(option);
+                    list.appendChild(option);
                 });
             }
             this.view.fit();
             if (this.expanded) {
-                const active = e.devices.querySelector('[aria-selected=true]');
-                if (active) e.devices.scrollTop = Math.max(0,active.offsetTop-e.devices.clientHeight+active.offsetHeight);
+                const active = list.querySelector('[aria-selected=true]');
+                if (active) list.scrollTop = Math.max(0,active.offsetTop-list.clientHeight+active.offsetHeight);
             }
         }
         async select(index) {
@@ -359,6 +487,7 @@
             this.invalidateCheck();
             this.index = (index+this.devices.length)%this.devices.length;
             this.cleared = false;
+            this.profile = null;
             this.draft = this.saved.slice();
             this.allKeys = [];
             this.conflicts = [];
@@ -373,6 +502,10 @@
                 this.allKeys = data.filter(k=>keys.button(d,k)).map(k=>({keyID:k.keyID,hTML:k.hTML}));
                 if (!this.allKeys.length || this.devices.filter(v=>keys.identity(v)===keys.identity(d)).length!==1)
                     throw new Error('Unavailable device');
+                const profile=await this.controls.native(d,this.action==='plates');
+                if (this.rev!==rev) return;
+                this.profile=profile;
+                this.draft=this.saved.slice();
                 await this.check();
             } catch (_) {
                 if (this.rev !== rev) return;
@@ -403,7 +536,8 @@
             this.paint();
         }
         scan() {
-            if (!this.editing || this.scanning || this.expanded || this.busy || !this.device || !this.allKeys.length) return;
+            if (!this.editing || this.scanning || this.expanded || this.busy || this.readOnly ||
+                !this.device || !this.allKeys.length) return;
             this.stopScan();
             const rev = this.rev;
             this.scanning = true;
@@ -461,17 +595,58 @@
             if (!this.checking) return;
             const found = await this.controls.check(this.device,this.draft.slice());
             if (lookup!==this.lookup || !this.editing) return;
-            this.conflicts = found;
+            const action=this.nativeSlot && this.profile && this.profile.action;
+            this.conflicts = action && found ? found.filter(name=>name!==action.name) : found;
             this.checking = false;
             this.paint();
         }
+        async commitNative(ids) {
+            const d=this.device,profile=this.profile;
+            this.stopScan();
+            this.invalidateCheck();
+            this.busy=true;
+            this.error='';
+            this.paint();
+            const rev=this.rev;
+            let ok=false;
+            try { ok=await this.controls.setNameplates(d,profile,ids); }
+            catch (_) { /* Restore the displayed key from the active preset. */ }
+            if (this.service) this.service.reload();
+            else announce(this.host,'reload');
+            if (rev!==this.rev || !this.editing) {
+                if (!this.editing) this.preview();
+                return;
+            }
+            const result=await this.controls.native(d,true);
+            if (rev!==this.rev || !this.editing) return;
+            this.profile=result;
+            this.draft=this.saved.slice();
+            this.busy=false;
+            if (!ok || !result || !result.action || !keys.matches(this.draft,ids)) {
+                this.error=this.t.saveFailed;
+                this.paint();
+                return;
+            }
+            this.cleared=!ids.length;
+            return this.check();
+        }
         commit(ids) {
-            if (!this.editing || this.busy || !this.device || this.expanded ||
+            if (!this.editing || this.busy || !this.device || this.expanded || this.readOnly ||
                 (ids.length ? !this.scanning : this.scanning)) return;
             // Persist synchronously on release, before a close or device change
             // can cancel the slower conflict lookup. Never save a partial chord.
             const wasScanning = this.scanning;
-            const stored = keys.save(this.host,this.device,ids);
+            const other = ids.length && keys.duplicate(this.host,this.device,ids,this.action);
+            const reserved = ids.length && this.profile && this.profile.reserved.some(chord=>keys.matches(chord,ids)) &&
+                !(this.nativeSlot && keys.matches(this.saved,ids));
+            if (other || reserved) {
+                this.stopScan();
+                this.error = this.t.conflict+' · '+this.t.actions[other || 'plates'];
+                this.paint();
+                return;
+            }
+            if (this.nativeSlot) return this.commitNative(ids);
+            const stored = keys.save(this.host,this.device,ids,this.action);
             this.stopScan();
             if (!stored) {
                 this.draft = this.saved.slice();
@@ -481,41 +656,56 @@
             }
             this.draft = ids.slice();
             this.cleared = !ids.length;
-            if (!wasScanning && this.service) this.service.reload();
-            else if (!this.service) announce(this.host,'reload');
+            // Ending a scan already resumes the service with the new data.
+            if (!wasScanning) {
+                if (this.service) this.service.reload();
+                else announce(this.host,'reload');
+            }
             return this.check();
         }
         paint() {
             const e = this.el, t = this.t, d = this.device, scan = this.scanning;
             const ids = scan ? this.captured : this.draft;
+            const native = this.nativeSlot;
+            const reserved = !native && !scan && this.profile && this.profile.reserved.some(c=>keys.matches(c,ids));
+            const action=native && this.profile && this.profile.action;
+            const extra=action && action.secondary.length ? ' · '+keys.labels(this.allKeys,action.secondary) : '';
+            e['action-name'].textContent=t.actions[this.action];
+            e.action.title=t.actions[this.action];
+            e.action.disabled = !this.devices.length || !!scan;
+            e.clear.textContent = t.clear;
             const showConflicts = !this.busy && !this.checking && !scan && ids.length>0;
             const list = this.conflicts;
             const warning = showConflicts && (!list || list.length);
             e['device-name'].textContent = d ? d.displayName : (this.busy?t.reading:t.unavailable);
             e.device.title = e['device-name'].textContent;
             e.device.disabled = !this.devices.length || !!scan;
-            this.keyLabel.textContent = ids.length ? keys.labels(this.allKeys,ids) : (scan?t.press:t.unassigned);
+            this.keyLabel.textContent = ids.length ? keys.labels(this.allKeys,ids) :
+                (scan?t.press:t.unassigned);
             e.key.title = (scan?t.cancel:t.scan)+' · '+this.keyLabel.textContent;
             e.key.setAttribute('aria-label',e.key.title);
             e.key.setAttribute('aria-pressed',String(!!scan));
             e.scan.textContent = scan?t.cancel:t.scan;
-            e.key.disabled = e.scan.disabled = !!(this.busy || !d || !this.allKeys.length || this.error===t.unavailable);
-            e.clear.disabled = !!(this.busy || scan || !this.draft.length);
+            e.key.disabled = e.scan.disabled = !!(this.busy || this.readOnly || !d || !this.allKeys.length || this.error===t.unavailable);
+            e.clear.disabled = !!(this.busy || this.readOnly || scan || !this.draft.length);
             this.panel.classList.toggle('scanning',!!scan);
             const index = this.conflictIndex || 0;
             const count = list && list.length>1 ? ' ('+(index+1)+'/'+list.length+')' : '';
-            const status = this.error || (scan ? t.warning : this.busy ? t.reading :
-                this.checking ? t.assigned+'  ·  '+t.conflict+'…' :
-                !ids.length ? (this.cleared ? t.cleared : t.toggle) : !list ? t.checkFailed :
+            const status = this.error || (scan ? t.warning : this.busy ? t.verifying :
+                this.readOnly ? t.readOnly : this.checking ? t.assigned+'  ·  '+t.conflict+'…' :
+                !ids.length ? (this.cleared ? t.cleared : native ? 'MSFS · '+t.native+extra : t.actions[this.action]) :
+                reserved ? t.conflict+' · '+t.actions.plates : !list ? t.checkFailed :
                 list.length ? t.conflict + count + ' · ' + list[index] :
-                t.assigned + '  ·  ' + t.noConflict);
-            e.message.textContent = status;
-            e.message.title = showConflicts && list && list.length ? list.join('\n') : status;
+                native ? 'MSFS · '+t.native+extra : t.assigned + '  ·  ' + t.noConflict);
+            const message=this.pluginOnly && !this.busy ? t.pluginOnly+' · '+status : status;
+            e.message.textContent = message;
+            e.message.title = showConflicts && list && list.length ? list.join('\n') : message;
             e.message.disabled = !(showConflicts && list && list.length>1);
-            e.message.classList.toggle('caution',!!(scan || warning || this.error));
+            e.message.classList.toggle('caution',!!(scan || warning || reserved || this.error || (!this.busy && this.readOnly)));
         }
         remove() {
             this.hide();
+            this.stopPreview();
             this.view.body.removeEventListener('mousedown',this.beforeClick,true);
             this.headerWatch.disconnect();
             this.channel.clear();

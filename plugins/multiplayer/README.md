@@ -1,24 +1,30 @@
 # Multiplayer for MSFS 2024
 
-[Download Multiplayer v1.0.2](https://github.com/qiuyue0/msfs-tools/releases/download/multiplayer-v1.0.2/qiuyue-msfs2024-multiplayer-1.0.2.zip) · [简体中文](README.zh-CN.md) · [All tools](https://github.com/qiuyue0/msfs-tools)
+[Download Multiplayer v1.1.0](https://github.com/qiuyue0/msfs-tools/releases/download/multiplayer-v1.1.0/qiuyue-msfs2024-multiplayer-1.1.0.zip) · [简体中文](README.zh-CN.md) · [All tools](https://github.com/qiuyue0/msfs-tools)
 
-Switch between **Off** and **All players** during a flight from the toolbar or with a shortcut. The check mark follows the simulator’s current selection. The panel leaves time, weather, AI traffic and control presets alone.
+Use three toolbar switches to control **online multiplayer**, the **current flight’s multiplayer mode** and **player nameplates**. Each switch reads the simulator’s state and supports a shortcut. Time and weather stay unchanged.
 
-<img src="docs/images/panel-en.png" alt="Multiplayer panel with All players selected and Off available" width="367">
+<img src="docs/images/panel-en.png" alt="Online multiplayer, multiplayer mode and nameplate switches" width="367">
 
 ## Install
 
-1. Close MSFS 2024 and download the [Community package](https://github.com/qiuyue0/msfs-tools/releases/download/multiplayer-v1.0.2/qiuyue-msfs2024-multiplayer-1.0.2.zip).
+1. Close MSFS 2024 and download the [Community package](https://github.com/qiuyue0/msfs-tools/releases/download/multiplayer-v1.1.0/qiuyue-msfs2024-multiplayer-1.1.0.zip).
 2. Extract the folder into your active **Community** directory. Check that `Community\qiuyue-msfs2024-multiplayer\manifest.json` exists. Keep only one copy when updating.
 3. Start a free flight and click the **two-person icon** in the toolbar. If it is hidden, enable **Multiplayer** in the toolbar settings.
 
 The panel and its shortcut listener ship together. They work without a companion app, Developer Mode or Landing Rate. Text follows the simulator’s language.
 
-## Switch modes
+## Three switches
 
-- **Off** still allows group members to appear. **All players** shows other multiplayer pilots subject to your online settings and server.
-- If you selected **Live players** elsewhere, you can switch directly to either available mode. The first shortcut press requests **Off**. Use the simulator’s own settings to return to Live players.
-- MSFS controls which options are available. Locked choices are disabled. If the check mark does not update, click the refresh icon to read the current selection again.
+| Switch | What it does |
+| --- | --- |
+| **Online multiplayer** | Controls the simulator’s multiplayer connection. Disconnecting can affect your group. Check the next row after reconnecting. |
+| **Multiplayer** | Switches this flight between **Off** and **All players**. Off still allows group members to appear. The switch is disabled while online multiplayer is off. |
+| **Player nameplates** | Shows or hides labels above aircraft. MSFS 2024 1.9.37 uses its air traffic nameplate setting, so other aircraft labels can change too. Marine labels stay unchanged. |
+
+If you selected **Live players** elsewhere, the mode row offers **Off** and **All players** when available. The first mode shortcut press requests **Off**. Use the simulator’s settings to return to Live players.
+
+MSFS may reset the flight mode to **Off** when you disconnect. If other pilots are missing after you reconnect, set **Multiplayer** to **All players**. If a change is unconfirmed, click the refresh icon to read the current selection again.
 
 Drag the title to move the panel. Use **−** to collapse it to an icon, click the icon to restore it, or use **×** to close it. A saved shortcut still works with the panel closed. If it does not respond in a new flight, open the panel once to start the listener.
 
@@ -26,13 +32,27 @@ Drag the title to move the panel. Use **−** to collapse it to an icon, click t
 
 <img src="docs/images/devices-en.png" alt="Expanded list of keyboards, a joystick, a throttle and other controllers" align="right" width="43%">
 
-1. Click the **gear** and open the device list. Select a keyboard, mouse or controller.
+1. Click the **gear**, select a switch, then pick your keyboard, mouse or controller from the device list. You can also click a shortcut on the main panel to edit it.
 2. Click the current shortcut, the pencil or **Bind shortcut**.
 3. Press up to four buttons on that device within 12 seconds. For a keyboard chord, hold the modifiers first. **Release all buttons to save immediately.**
 
-Each device can have its own binding. Hold a shortcut to trigger it once. **Clear** immediately removes the selected device’s binding.
+Each switch has a binding per device. Holding a button triggers it once. Release and press again to toggle it again. Existing shortcuts from v1.0.x still control the flight’s multiplayer mode.
 
 <br clear="right">
+
+| Choose a switch | Native MSFS nameplates binding |
+| :---: | :---: |
+| ![Three available actions](docs/images/actions-en.png) | ![Primary button for the simulator’s Toggle nameplates command](docs/images/native-en.png) |
+
+For **Player nameplates**, check the note below the shortcut before you record.
+
+- **MSFS · Toggle nameplates** updates or clears the primary binding in the selected device’s active General preset. The secondary binding stays intact. MSFS handles the input and the panel verifies the result. Alt + 1 is an example.
+- **Add-on only · Player nameplates** lets you assign a separate controller button when the controller has no native toggle binding and its active preset is read-only or cannot be confirmed. The shortcut stays in the add-on until you clear it. MSFS controls stay unchanged.
+- If keyboard editing is unavailable, select an editable General preset in the simulator’s Controls settings. The panel never creates, unlocks or switches presets.
+
+<img src="docs/images/plugin-only-en.png" alt="An example controller with a nameplates shortcut marked Add-on only" width="367">
+
+**Online multiplayer and Multiplayer** use add-on shortcuts. **Clear** removes only the selected switch’s binding for this device.
 
 | Recording a shortcut | Controller binding saved |
 | :---: | :---: |
@@ -48,7 +68,7 @@ Button-style hat switches and mouse middle or side buttons are supported. Analog
 
 **Choose a spare button.** The simulator can still act on the input while you record or use it. Avoid flight-critical controls such as gear, trim and engine switches.
 
-The panel checks the current device’s primary and secondary bindings for the same combination. Click a yellow warning to cycle through multiple matches. A conflict or an unavailable check does not prevent saving. Original MSFS mappings remain active. Shortcuts in other add-ons, external remappers or Windows are outside the check.
+The panel checks the current device’s primary and secondary bindings for the same combination. Click a yellow warning to cycle through multiple matches. Other simulator actions on the same buttons can still respond. The two add-on switches cannot share a chord or take over a native nameplate binding. Shortcuts in other add-ons, external remappers or Windows are outside the check.
 
 *Screenshots show the panel running in its test view with example devices, bindings and actions. Your devices and assignments may differ.*
 
@@ -71,7 +91,7 @@ npm install --no-save --package-lock=false playwright
 node tests/panel.cjs dist/preview
 ```
 
-Pass the local `Packages\fs-base` directory as a second argument to the UI test to check the installed language packs. These tests use simulated inputs. The game integration was checked with MSFS 2024 1.9.37.0. Changes to the simulator’s Controls or FlightConditions data may require an update.
+Pass the local `Packages\fs-base` directory as a second argument to the UI test to check the installed language packs. These tests use simulated inputs. The three switches and keyboard binding were checked in MSFS 2024 1.9.37.0. Changes to controls, options or flight conditions may require an add-on update.
 
 ## License
 

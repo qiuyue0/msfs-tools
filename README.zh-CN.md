@@ -7,8 +7,8 @@
 | [多人游戏 Multiplayer](plugins/multiplayer/README.zh-CN.md) | [着陆记录 Landing Rate](plugins/landing-rate/README.md) |
 | :--- | :--- |
 | <img src="plugins/multiplayer/docs/images/panel-zh.png" width="367" alt="多人模式切换面板"> | <img src="plugins/landing-rate/docs/images/summary.png" width="340" alt="接地数据示例"> |
-| 飞行中切换「关闭」和「所有玩家」。支持键盘与飞行外设快捷键，可以核对当前 MSFS 键位冲突。 | 自动记录接地垂直速度、过载和弹跳次数。可回看最后 8 海里进近、跑道轨迹与最后 50 英尺拉平曲线。 |
-| **[下载 v1.0.2](https://github.com/qiuyue0/msfs-tools/releases/download/multiplayer-v1.0.2/qiuyue-msfs2024-multiplayer-1.0.2.zip)** · [使用说明与截图](plugins/multiplayer/README.zh-CN.md) | **[下载 v0.1.1](https://github.com/qiuyue0/msfs-tools/releases/download/landing-rate-v0.1.1/qiuyue-msfs2024-landing-rate-0.1.1.zip)** · [使用说明与截图](plugins/landing-rate/README.md) |
+| 分别控制多人联机、多人游戏与玩家铭牌。支持键盘和外设，能直接编辑 MSFS 铭牌主键并提示冲突。 | 自动记录接地垂直速度、过载和弹跳次数。可回看最后 8 海里进近、跑道轨迹与最后 50 英尺拉平曲线。 |
+| **[下载 v1.1.0](https://github.com/qiuyue0/msfs-tools/releases/download/multiplayer-v1.1.0/qiuyue-msfs2024-multiplayer-1.1.0.zip)** · [使用说明与截图](plugins/multiplayer/README.zh-CN.md) | **[下载 v0.1.1](https://github.com/qiuyue0/msfs-tools/releases/download/landing-rate-v0.1.1/qiuyue-msfs2024-landing-rate-0.1.1.zip)** · [使用说明与截图](plugins/landing-rate/README.md) |
 
 ## 安装
 
@@ -20,7 +20,7 @@ GitHub 在每个发布页附带的 **Source code** 包含整个仓库的源码�
 
 ## 源码与版本
 
-[plugins](plugins) 下的每个子目录存放一个插件的源码和测试。版本标签带有对应插件名，例如 `multiplayer-v1.0.2` 和 `landing-rate-v0.1.1`。构建方法见各插件说明。
+[plugins](plugins) 下的每个子目录存放一个插件的源码和测试。版本标签带有对应插件名，例如 `multiplayer-v1.1.0` 和 `landing-rate-v0.1.1`。构建方法见各插件说明。
 
 [Landing Rate 原仓库](https://github.com/qiuyue0/msfs2024-landing-rate)及其旧版下载仍可使用，原提交历史已保留在本仓库中。
 

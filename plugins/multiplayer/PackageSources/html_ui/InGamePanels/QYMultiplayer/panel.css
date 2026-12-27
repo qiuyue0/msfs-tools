@@ -2,7 +2,7 @@
 ingame-ui#PANEL_QY_MULTIPLAYER {
     background: transparent !important;
     min-height: 0 !important;
-    height: var(--qy-height,162px) !important;
+    height: var(--qy-height,212px) !important;
     padding: 0 !important;
 }
 #PANEL_QY_MULTIPLAYER > ingame-ui-header { display:none !important; }
@@ -70,10 +70,21 @@ ingame-ui#PANEL_QY_MULTIPLAYER {
     padding:.32em 0;
 }
 #qmp .qmp-list { display:flex; flex:1 1 0; flex-direction:column; min-height:0; }
-#qmp .qmp-choice { flex:1 1 0; justify-content:flex-start; padding:0 .8em; }
+#qmp .qmp-row { position:relative; display:flex; flex:1 1 0; min-height:0; min-width:0; }
+#qmp .qmp-row+.qmp-row { border-top:1px solid rgba(255,255,255,.14); }
+#qmp .qmp-choice { flex:1 1 0; justify-content:flex-start; padding:0 .8em; height:100%; }
+#qmp .qmp-shortcut {
+    position:absolute; left:2.75em; bottom:.27em; height:1.13em; max-width:65%;
+    text-align:left; justify-content:flex-start; color:#f4f7ff;
+}
+#qmp .qmp-shortcut span { font-size:.8em; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#qmp .qmp-shortcut:hover { color:white; text-decoration:underline; }
+#qmp .qmp-live { display:flex; align-items:center; margin-right:.7em; }
+#qmp .qmp-live button { margin-left:.25em; padding:.36em .5em; font-size:.82em; background-image:var(--blue); }
+#qmp .qmp-live button:hover:not(:disabled) { color:#254f8b; background:white; }
+#qmp .qmp-live button:disabled { opacity:.46; }
 #qmp .qmp-choice:hover:not(:disabled) { background:rgba(255,255,255,.17); }
 #qmp .qmp-choice:active:not(:disabled) { background:rgba(255,255,255,.26); }
-#qmp .qmp-choice[aria-pressed="true"] { cursor:default; }
 #qmp .qmp-choice.locked { color:rgba(255,255,255,.68); }
 #qmp .qmp-icon { margin-right:.6em; width:1.36em; height:1.36em; }
 #qmp .qmp-text { flex:1 1 0; min-width:0; display:flex; flex-direction:column; }
@@ -82,17 +93,26 @@ ingame-ui#PANEL_QY_MULTIPLAYER {
 #qmp .qmp-detail,#qmp .qmp-text strong {
     display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
 }
-#qmp .qmp-affordance { flex:none; width:1.48em; height:1.48em; margin-left:.32em; }
-#qmp .qmp-affordance svg { width:100%; height:100%; }
-#qmp .qmp-choice.pending .qmp-affordance {
-    border:.12em solid #fff; border-radius:50%; border-top-color:transparent; animation:qmp-turn .8s linear infinite;
+#qmp .qmp-track {
+    display:flex; flex:none; align-items:center; width:3.12em; height:1.54em; margin-left:.46em;
+    padding:.16em; background:rgba(20,23,28,.55); border:1px solid rgba(255,255,255,.46);
 }
-@keyframes qmp-turn { to { transform:rotate(360deg); } }
+#qmp .qmp-track span { width:1.18em; height:100%; background:#fff; box-shadow:0 1px 2px rgba(0,0,0,.28); }
+#qmp [aria-checked=true] .qmp-track {
+    justify-content:flex-end; background:#3061a5; background-image:var(--blue); border-color:#75a8ec;
+}
+#qmp .locked .qmp-track { opacity:.54; }
+#qmp .unknown .qmp-track { justify-content:center; }
+#qmp .unknown .qmp-track span { height:.14em; }
+#qmp .external .qmp-track { display:none; }
+#qmp .qmp-choice.pending .qmp-track span { opacity:.58; }
 #qmp .qmp-footer { flex:none; display:flex; align-items:center; margin:0 .65em; }
 #qmp-status { font-size:.82em; flex:1 1 0; }
 #qmp .caution { color:#ffe78d; }
 #qmp.compact .qmp-choice { padding:0 .6em; }
-#qmp.tight .qmp-detail { display:none; }
+#qmp.compact .qmp-shortcut { left:2.55em; }
+#qmp.compact .qmp-text strong { font-size:1em; }
+#qmp.compact .qmp-detail { font-size:.73em; }
 #qmp.qmp-icon-only { border:0; background:none; }
 #qmp.qmp-icon-only .qy-handle,#qmp.qmp-icon-only .qmp-content { display:none; }
 #qmp .qy-restore { width:100%; height:100%; border:2px solid rgba(255,255,255,.6); }
@@ -111,11 +131,12 @@ ingame-ui#PANEL_QY_MULTIPLAYER {
     flex:1 1 0; overflow:hidden; text-align:center; min-width:0; display:block;
     text-overflow:ellipsis; white-space:nowrap; background:rgba(0,0,0,.27); padding:0 .45em;
 }
-#qmp-settings #qmp-device {
+#qmp-settings #qmp-action,#qmp-settings #qmp-device {
     display:flex; flex:none; width:100%; height:2.04em; justify-content:space-between;
     font-size:1em; text-align:left; background:rgba(0,0,0,.31);
 }
-#qmp-settings #qmp-device-name,#qmp-settings .qmp-device-option span {
+#qmp-settings #qmp-device { margin-top:.46em; }
+#qmp-settings #qmp-action-name,#qmp-settings #qmp-device-name,#qmp-settings .qmp-device-option span {
     display:block; flex:1 1 0; min-width:0; overflow:hidden; padding:0 .62em;
     font-size:.93em; line-height:1.12; white-space:normal; overflow-wrap:anywhere;
 }
@@ -124,10 +145,10 @@ ingame-ui#PANEL_QY_MULTIPLAYER {
     width:2.04em; height:2.04em; background:#3061a5; background-image:var(--blue); color:white;
 }
 #qmp-settings .qmp-caret svg { width:1.13em; height:1.13em; }
-#qmp-settings.choosing .qmp-caret svg { transform:rotate(180deg); }
+#qmp-settings [aria-expanded=true] .qmp-caret svg { transform:rotate(180deg); }
 #qmp-settings.choosing .qmp-bind-row,#qmp-settings.choosing #qmp-message,
 #qmp-settings.choosing .qmp-actions { display:none!important; }
-#qmp-devices {
+#qmp-options,#qmp-devices {
     position:relative; display:flex; flex:1 1 0; min-height:0; width:100%;
     flex-direction:column; margin-top:.16em; background:rgba(25,26,28,.94);
     overflow-x:hidden; overflow-y:auto; pointer-events:auto;

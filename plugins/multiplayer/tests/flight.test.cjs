@@ -218,3 +218,153 @@ test('shares an existing view listener without releasing another client', async 
     c.destroy();
     assert.equal(host.releases, 0);
 });
+
+function withOptions() {
+    const h=makeHost();
+    const base='Game/Options/General/';
+    const section=base+'Item/MENU_OPTIONS_FLIGHT_INTERFACE';
+    const original=h.Coherent.call;
+    h.deltas=[];
+    h.add=(title,on,key='MENU_OPTIONS_FLIGHT_INTERFACE')=>{
+        const path=base+'Item/'+key;
+        const index=h.values[path]||0;
+        const strId='OptionsGeneralItemGUID_{a0b1-'+(index+Object.keys(h.values).length)+'}';
+        const route=(path+'/'+strId).toUpperCase();
+        h.values[path]=index+1;
+        h.values[path+'/'+index]={optionType:0,dataRoute:route};
+        const entry=h.values[route]={__Type:'ListButtonData',sTitle:'TT:MENU.'+title,strId,
+            bVisible:true,bDisabled:false,daChoices:['@fs,TT:MENU.OFF','@fs,TT:MENU.ON'],
+            daMetadatas:['off','on'],strParam:'key',iDefault:Number(on)};
+        return entry;
+    };
+    h.online=h.add('DATA_MULTIPLAYER',true,'MENU_OPTIONS_DATA');
+    h.marine=h.add('MARINE_TRAFFIC_SHOW_NAMEPLATES',false);
+    h.air=h.add('AIR_TRAFFIC_SHOW_NAMEPLATES',true);
+    h.section=section;
+    h.Coherent.call=async(method,path,param,count)=>{
+        if (path===base+'UpdateSectionOptionsGeneral') return true;
+        if (method==='requestArrayElements') {
+            assert.ok(param>=0 && param<h.values[path]);
+            assert.ok((count===1 && h.values[path+'/'+param]) || (!param && count===h.values[path]));
+            return true;
+        }
+        return original(method,path,param);
+    };
+    h.LaunchFlowEventToGlobalFlow=(event,id,value,meta,param)=>{
+        const row=Object.values(h.values).find(entry=>entry && entry.strId===id);
+        assert.ok(row && row!==h.marine);
+        assert.equal(event,'VALIDATE');
+        assert.equal(meta,row.daMetadatas[value]);
+        assert.equal(param,'key');
+        h.deltas.push([row.sTitle,value]);
+        row.iDefault=value;
+        if (row===h.online && value===0) h.setMode(OFF);
+    };
+    return h;
+}
+
+test('master and flight mode are independent and turning the master back on does not force All',async t=>{
+    const {c,host}=await start(t,withOptions());
+    assert.equal(c.state.settings.online.value,true);
+    await c.toggle('online');
+    assert.equal(c.state.settings.online.value,false);
+    assert.equal(c.state.current,OFF);
+    await c.toggle('players');
+    await c.choose(ALL);
+    assert.equal(c.state.current,OFF);
+    await c.toggle('online');
+    assert.equal(c.state.current,OFF);
+    await c.toggle('players');
+    assert.equal(c.state.current,ALL);
+    assert.deepEqual(host.deltas,[['TT:MENU.DATA_MULTIPLAYER',0],['TT:MENU.DATA_MULTIPLAYER',1]]);
+    assert.deepEqual(host.calls.filter(x=>x[0]===setter),[[setter,ALL]]);
+    assert.equal(host.values[root+'GameFlight/isLiveTime'],false);
+    assert.equal(host.values[root+'GameFlight/isLiveWeather'],true);
+});
+
+test('air nameplates leave marine traffic alone and respond to external changes without extra writes',async t=>{
+    const {c,host}=await start(t,withOptions());
+    await Promise.all([c.toggle('plates'),c.toggle('plates')]);
+    assert.equal(c.state.settings.plates.value,false);
+    assert.equal(host.marine.iDefault,0);
+    host.air.iDefault=1;
+    await c.sync(true);
+    assert.equal(c.state.settings.plates.value,true);
+    assert.deepEqual(host.deltas,[['TT:MENU.AIR_TRAFFIC_SHOW_NAMEPLATES',0]]);
+    assert.equal(host.calls.filter(x=>x[0]===setter).length,0);
+});
+
+test('prefer the player-specific option if the game provides it',async t=>{
+    const host=withOptions();
+    const players=host.add('TRAFFIC_SHOW_ONLINE_IDS_NAMEPLATES',false);
+    const {c}=await start(t,host);
+    assert.equal(c.state.settings.plates.value,false);
+    await c.toggle('plates');
+    assert.equal(players.iDefault,1);
+    assert.equal(host.air.iDefault,1);
+    assert.equal(host.marine.iDefault,0);
+    assert.deepEqual(host.deltas,[['TT:MENU.TRAFFIC_SHOW_ONLINE_IDS_NAMEPLATES',1]]);
+});
+
+test('ignore hidden, ambiguous, malformed and reassigned settings, including stale clicks',async t=>{
+    for (const fail of [
+        h=>h.add('AIR_TRAFFIC_SHOW_NAMEPLATES',false),
+        h=>{h.air.strId=h.marine.strId;},
+        h=>{h.air.daChoices.reverse();},
+        h=>{h.air.bVisible=false;},
+        h=>{h.air.bDisabled=true;},
+        h=>{h.air.iDefault=-1;},
+        h=>{h.air.sTitle='TT:MENU.MARINE_TRAFFIC_SHOW_NAMEPLATES';},
+        h=>{h.values[h.section]=501;},
+        h=>{h.values['Elements/FlightConditions/InteractionBlocked']=true;}
+    ]) {
+        const {c,host}=await start(t,withOptions());
+        fail(host);
+        await c.toggle('plates');
+        await c.toggle('marine');
+        await c.toggle('__proto__');
+        assert.deepEqual(host.deltas,[]);
+        c.destroy();
+    }
+    const {c,host}=await start(t,withOptions());
+    const initial=c.state.settings.plates;
+    host.air.iDefault=0;
+    assert.equal(await c.bridge.toggleSetting('plates',initial,()=>true),'ready');
+    assert.deepEqual(host.deltas,[]);
+    const pending=c.toggle('plates');
+    c.hide();
+    await pending;
+    assert.deepEqual(host.deltas,[]);
+});
+
+test('a warmed switch explicitly requests its native array row before displaying a new value',async t=>{
+    const host=withOptions();
+    let actual=true;
+    const reads=[];
+    const original=host.Coherent.call;
+    host.LaunchFlowEventToGlobalFlow=(_,id,v)=>{
+        assert.equal(id,host.air.strId);
+        actual=!!v;
+        host.values['Game/Options/General/shouldRefresh']=true;
+    };
+    host.Coherent.call=async(method,path,start,count)=>{
+        if(method==='requestArrayElements' && path===host.section) {
+            reads.push([start,count]);
+            if(start<=1 && start+count>1) {
+                host.air.iDefault=Number(actual);
+                host.values['Game/Options/General/shouldRefresh']=false;
+            }
+        }
+        return original(method,path,start,count);
+    };
+    const {c}=await start(t,host);
+    await c.toggle('plates');
+    assert.equal(c.status,'ready');
+    assert.equal(c.state.settings.plates.value,false);
+    assert.deepEqual(reads,[[0,2],[1,1],[1,1]]);
+    actual=true;
+    host.values['Game/Options/General/shouldRefresh']=true;
+    await c.sync();
+    assert.equal(c.state.settings.plates.value,true);
+    assert.deepEqual(reads.at(-1),[1,1]);
+});
