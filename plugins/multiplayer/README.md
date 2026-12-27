@@ -18,13 +18,13 @@ The panel and its shortcut listener ship together. They work without a companion
 
 | Switch | What it does |
 | --- | --- |
-| **Online multiplayer** | Controls the simulator’s multiplayer connection. Disconnecting can affect your group. Check the next row after reconnecting. |
+| **Online multiplayer** | Controls the simulator’s multiplayer connection. Disconnecting can affect your group. Turning it on from the panel or shortcut also requests **All players**. |
 | **Multiplayer** | Switches this flight between **Off** and **All players**. Off still allows group members to appear. The switch is disabled while online multiplayer is off. |
 | **Player nameplates** | Shows or hides labels above aircraft. MSFS 2024 1.9.37 uses its air traffic nameplate setting, so other aircraft labels can change too. Marine labels stay unchanged. |
 
 If you selected **Live players** elsewhere, the mode row offers **Off** and **All players** when available. The first mode shortcut press requests **Off**. Use the simulator’s settings to return to Live players.
 
-MSFS may reset the flight mode to **Off** when you disconnect. If other pilots are missing after you reconnect, set **Multiplayer** to **All players**. If a change is unconfirmed, click the refresh icon to read the current selection again.
+MSFS can temporarily lock the flight mode during reconnect. When you turn on **Online multiplayer** with the add-on, it checks again until it can request **All players** once. You can then switch **Multiplayer** back to **Off** independently. Reopening or refreshing the panel preserves your choice. If the game keeps the mode locked, select **All players** manually once the restriction clears.
 
 Drag the title to move the panel. Use **−** to collapse it to an icon, click the icon to restore it, or use **×** to close it. A saved shortcut still works with the panel closed. If it does not respond in a new flight, open the panel once to start the listener.
 

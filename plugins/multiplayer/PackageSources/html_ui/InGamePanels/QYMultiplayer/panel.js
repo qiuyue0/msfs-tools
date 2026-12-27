@@ -206,6 +206,10 @@
                 let detail=info.value ? t.on : t.off;
                 if (live) detail=t.live;
                 else if (offline) detail=t.modes[0];
+                else if (range && q.waitingForModes(state)) {
+                    const availability=this.control.modeRetries<6 ? t.modeRefresh : t.locked;
+                    detail=info.value===null ? availability : t.modes[info.value?1:0]+' · '+availability;
+                }
                 else if (info.disabled) detail=info.value===null && pending ? t.reading : t.locked;
                 else if (range) detail=t.modes[info.value?1:0];
                 const setting=state && state.settings && state.settings[id];

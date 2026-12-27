@@ -138,7 +138,7 @@
             try {
                 const active = () => rev===this.epoch && !this.destroyed && !this.suspended;
                 if (action!=='players') {
-                    await this.bridge.toggleSetting(action,null,active);
+                    await this.bridge.toggleSetting(action,null,active,()=>active() && !this.queued);
                     return;
                 }
                 if (this.bridge.options) await this.bridge.options.refresh('online');

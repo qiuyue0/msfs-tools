@@ -149,7 +149,7 @@
             await this.refresh('online');
             await this.refresh('plates');
         }
-        async change(action,previous,active) {
+        async change(action,previous,active,written) {
             const before = await this.refresh(action);
             if (!active() || !before || before.disabled) return 'locked';
             if (previous && (previous.value!==before.value || previous.title!==before.title)) return 'ready';
@@ -158,6 +158,7 @@
             if (!d || d.sTitle!==before.title || d.iDefault===value ||
                 d.bDisabled!==false || d.bVisible!==true) return 'locked';
             this.host.LaunchFlowEventToGlobalFlow('VALIDATE',d.strId,value,d.daMetadatas[value],d.strParam);
+            if (written) written(value===1);
             for (const ms of [30,95,220,400,850]) {
                 await pause(ms);
                 if (!active()) return 'unconfirmed';
@@ -168,10 +169,18 @@
         }
     }
 
+    // After reconnecting, FlightConditions can remain frozen in the offline
+    // state even though General already reports that multiplayer is enabled.
+    function waitingForModes(state) {
+        return !!(state && !state.blocked && state.settings && state.settings.online &&
+            state.settings.online.value && ids.every(id=>state.states[id] && state.states[id].disabled));
+    }
+
     function controlState(state,action) {
         if (!state) return {value:null,disabled:true};
         if (action==='players') {
-            const value = state.current===ids[1] ? true : state.current===ids[0] ? false : null;
+            const offline=state.settings && state.settings.online && !state.settings.online.value;
+            const value = offline ? false : state.current===ids[1] ? true : state.current===ids[0] ? false : null;
             const target = state.current===ids[0] ? ids[1] : ids[0];
             return {value, disabled:!state.current || !allowed(state,target),target};
         }
@@ -229,17 +238,49 @@
         optionsDirty() {
             return get(this.host._globalDataLoader,general+'shouldRefresh')===true;
         }
-        async toggleSetting(action,previous,active) {
+        async toggleSetting(action,previous,active,continueConnection=active) {
             if (!this.options || !['plates','online'].includes(action)) return 'unavailable';
             const canWrite = () => {
                 const state = this.read();
                 return active() && !!state && !state.blocked;
             };
-            const result = await this.options.change(action,previous,canWrite);
-            // Turning the master switch off can reset the flight's own mode.
-            // Re-read it, without implicitly selecting a new mode on reconnect.
-            if (action==='online' && active()) await this.refresh();
-            return result;
+            let enabling=false;
+            const result = await this.options.change(action,previous,canWrite,value=>{enabling=value;});
+            if (action!=='online' || !active()) return result;
+            await this.refresh();
+            // Only this explicit Off -> On gesture gets a one-time All request.
+            // Opening the panel, external changes and normal sync never select a mode.
+            if (result!=='ready' || !enabling) return result;
+            return this.enablePlayers(continueConnection);
+        }
+        async enablePlayers(active) {
+            for (const delay of [0,120,240,450,800,1250,1900]) {
+                if (!active()) return 'ready';
+                if (delay) {
+                    await pause(delay);
+                    if (!active()) return 'ready';
+                    await this.refresh();
+                }
+                if (!active()) return 'ready';
+                if (this.optionsDirty()) await this.options.refresh('online');
+                const state=this.read();
+                if (!state || !state.settings.online) return 'unconfirmed';
+                if (!active() || !state.settings.online.value || state.current==='MULTIPLAYERLIVE') return 'ready';
+                if (state.blocked || !state.current || waitingForModes(state)) continue;
+                if (state.current===ids[1]) return 'ready';
+                if (state.current!==ids[0] || !allowed(state,ids[1])) return 'locked';
+                await this.select(ids[1]);
+                await this.refresh();
+                // A late acknowledgement must never trigger a second write.
+                for (const wait of [0,110,230,450,700]) {
+                    if (wait) await pause(wait);
+                    if (!active()) return 'ready';
+                    const confirmed=this.read();
+                    if (confirmed && confirmed.current===ids[1]) return 'ready';
+                }
+                return 'unconfirmed';
+            }
+            return 'locked';
         }
         refresh() {
             return timeout(this.host.Coherent.call('requestData', root + 'UpdateFlightConditions', ''), 2800);
@@ -270,9 +311,12 @@
             this.status = 'reading';
             this.revision = 0;
             this.interval = null;
+            this.modeRetries = 0;
+            this.nextProbe = 0;
         }
         publish(state, status, target) {
             if (!this.visible) return;
+            if (!waitingForModes(state)) this.modeRetries=0;
             this.state = state;
             this.status = status;
             this.draw(state, status, target || null);
@@ -290,6 +334,8 @@
             this.interval = null;
             this.busy = false;
             this.state = null;
+            this.modeRetries = 0;
+            this.nextProbe = 0;
         }
         destroy() {
             this.hide();
@@ -297,29 +343,47 @@
         }
         async sync(force=false) {
             if (!this.visible || this.busy) return;
-            const b = this.bridge;
-            const latest = b.read();
-            if (JSON.stringify(latest)!==JSON.stringify(this.state))
-                this.publish(latest,latest?'ready':'unavailable');
-            if (b.options && b.ready && !this.polling &&
-                (force || b.optionsDirty() || Date.now()-this.lastRead>2400)) {
-                const rev = this.revision;
-                this.polling = true;
-                try {
+            const b=this.bridge, rev=this.revision;
+            const active=()=>this.visible && !this.busy && rev===this.revision;
+            const update=()=>{
+                const latest=b.read();
+                if (JSON.stringify(latest)!==JSON.stringify(this.state))
+                    this.publish(latest,latest?'ready':'unavailable');
+                return latest;
+            };
+            const state=update();
+            if (!b.options || !b.ready || this.polling) return;
+            const optionsDue=force || b.optionsDirty() || Date.now()-this.lastRead>2400;
+            const modesDue=waitingForModes(state) && (force || !this.modeRetries || Date.now()>=this.nextProbe);
+            if (!optionsDue && !modesDue) return;
+            this.polling=true;
+            try {
+                if (optionsDue) {
                     await b.options.refreshAll();
-                    if (rev!==this.revision || this.busy || !this.visible) return;
-                    this.lastRead = Date.now();
-                } finally { this.polling = false; }
-            }
-            const state = this.bridge.read();
-            if (JSON.stringify(state) !== JSON.stringify(this.state)) {
-                this.publish(state, state ? 'ready' : 'unavailable');
-            }
+                    if (!active()) return;
+                    this.lastRead=Date.now();
+                }
+                const current=update();
+                if (waitingForModes(current) && (modesDue || !this.modeRetries)) {
+                    // Passive refresh never writes a mode. Back off if the
+                    // flight is genuinely restricted.
+                    ++this.modeRetries;
+                    this.nextProbe=Date.now()+(this.modeRetries<6 ? 650 : 5000);
+                    await b.refresh();
+                    if (!active()) return;
+                    const refreshed=update();
+                    if (this.modeRetries===6 && waitingForModes(refreshed))
+                        this.publish(refreshed,'locked');
+                }
+            } catch (_) {
+                if (active()) this.publish(b.read(),'unconfirmed');
+            } finally { this.polling=false; }
         }
         async refresh() {
             if (!this.visible || this.busy) return;
             const rev = ++this.revision;
             this.busy = true;
+            this.modeRetries=0;
             this.publish(this.bridge.read(), 'reading');
             try {
                 await this.bridge.connect();
@@ -396,5 +460,5 @@
             }
         }
     }
-    return {ids, actions, snapshot, allowed, controlState, GeneralOptions, FlightBridge, Controller};
+    return {ids, actions, snapshot, allowed, waitingForModes, controlState, GeneralOptions, FlightBridge, Controller};
 });

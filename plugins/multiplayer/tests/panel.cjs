@@ -60,7 +60,8 @@ function stub(locale) {
         if (op!=='VALIDATE'||!['online','plates'].includes(name)) throw new Error('Unexpected option');
         optionWrites.push([name,val]);
         options[name].iDefault=val;
-        if(name==='online'&&!val) players.forEach(p=>{p.selected=p.id==='MULTIPLAYEROFF';});
+        if(name==='online'&&!val) players.forEach(p=>{p.selected=p.id==='MULTIPLAYEROFF';p.disabled=true;});
+        if(name==='online'&&val) window.reconnectDelay=2;
     };
     window.nativeKey=[164,49];
     window.controllerKey=[];
@@ -159,7 +160,9 @@ function stub(locale) {
                 window.writes.push(input);
                 await new Promise(resolve=>setTimeout(resolve,35));
                 players.forEach(p=>{p.selected=p.id===input;});
-            } else if (path!==root+'UpdateFlightConditions') throw new Error('Unexpected simulator command');
+            } else if (path===root+'UpdateFlightConditions') {
+                if (window.reconnectDelay && --window.reconnectDelay===0) players.forEach(p=>{p.disabled=false;});
+            } else throw new Error('Unexpected simulator command');
             return true;
         }
     };
@@ -348,7 +351,9 @@ async function nativeLocales(browser,folder) {
             await toggle('online').click();
             await wait();
             assert.equal(await checked('online'),true);
-            assert.equal(await selected(),'MULTIPLAYEROFF');
+            await page.waitForSelector('[data-action=players]:enabled');
+            assert.equal(await selected(),'MULTIPLAYERALL');
+            assert.deepEqual(await page.evaluate(()=>window.writes),['MULTIPLAYERALL']);
             assert.deepEqual(await page.evaluate(()=>window.optionWrites),[
                 ['plates',0],['plates',1],['online',0],['online',1]]);
             assert.equal(await page.evaluate(()=>options.marine.iDefault),0);
@@ -481,7 +486,7 @@ async function nativeLocales(browser,folder) {
             await pick('.qy-close').click();
             await page.waitForFunction(()=>document.querySelector('ingamepanel-qymultiplayer-keys').service.stops.length===1);
             await page.evaluate(()=>{dispatchButton(9,[0,7]);dispatchButton(9,[0,7]);dispatchButton(9,[0]);});
-            await page.waitForFunction(()=>window.writes.length===3 &&
+            await page.waitForFunction(()=>window.writes.length===4 &&
                 !document.querySelector('ingamepanel-qymultiplayer-keys').service.busy);
             assert.equal(await pick('#qmp').isVisible(),false);
             await page.evaluate(()=>document.querySelector('#PANEL_QY_MULTIPLAYER').classList.remove('panelInvisible'));
@@ -500,7 +505,7 @@ async function nativeLocales(browser,folder) {
             await pick('#qmp-scan').click();
             await cancelDone();
             await page.evaluate(()=>dispatchButton(9,[0]));
-            assert.equal(await page.evaluate(()=>window.writes.length),3);
+            assert.equal(await page.evaluate(()=>window.writes.length),4);
             assert.equal(await pick('#qmp-key').innerText(),'BUTTON 8');
             for(const action of ['blur','timeout','back','nav','fold','close']) {
                 if(action==='timeout') await page.evaluate(()=>{
@@ -612,7 +617,7 @@ async function nativeLocales(browser,folder) {
             await pick('.qy-close').click();
             await page.evaluate(()=>{dispatchButton(9,[0,9]);dispatchButton(9,[0]);});
             await page.waitForFunction(()=>options.plates.iDefault===0);
-            assert.deepEqual(await page.evaluate(()=>window.writes),['MULTIPLAYEROFF','MULTIPLAYERALL','MULTIPLAYEROFF']);
+            assert.deepEqual(await page.evaluate(()=>window.writes),['MULTIPLAYERALL','MULTIPLAYEROFF','MULTIPLAYERALL','MULTIPLAYEROFF']);
             await page.close();
         }
         assert.deepEqual(errors,[]);

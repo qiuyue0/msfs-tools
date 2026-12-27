@@ -101,6 +101,8 @@
         native:tr('INPUT.KEY_UI_DISPLAY_NAMEPLATES_TOGGLE',code==='zh'?'切换名牌显示':'Toggle nameplates'),
         readOnly:code==='zh'?(traditional?'請在遊戲中選擇可編輯的控制預設':'请在游戏中选择可编辑的控制预设'):
             code==='en'?'Select an editable preset in MSFS':tr('MARKETPLACE.NOT_AVAILABLE','Unavailable'),
+        modeRefresh:code==='zh'?(traditional?'重新整理中…':'正在刷新…'):
+            code==='en'?'Refreshing…':tr('LanguageDll.63756','…'),
         verifying:code==='zh'?(traditional?'正在核對遊戲鍵位…':'正在核对游戏键位…'):tr('LanguageDll.63756','…'),
         live:tr('MENU.FLIGHTCONDITION.LIVE_PLAYERS',code==='zh'?'实时玩家':'Live players'),
         air:tr('MENU.AIR_TRAFFIC_SHOW_NAMEPLATES',code==='zh'?'显示空中交通铭牌':'Show air traffic nameplates'),

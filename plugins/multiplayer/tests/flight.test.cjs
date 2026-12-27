@@ -263,7 +263,7 @@ function withOptions() {
     return h;
 }
 
-test('master and flight mode are independent and turning the master back on does not force All',async t=>{
+test('enabling the master picks All once and a later manual Off stays put',async t=>{
     const {c,host}=await start(t,withOptions());
     assert.equal(c.state.settings.online.value,true);
     await c.toggle('online');
@@ -273,11 +273,14 @@ test('master and flight mode are independent and turning the master back on does
     await c.choose(ALL);
     assert.equal(c.state.current,OFF);
     await c.toggle('online');
-    assert.equal(c.state.current,OFF);
-    await c.toggle('players');
     assert.equal(c.state.current,ALL);
+    await c.toggle('players');
+    await c.sync(true);
+    c.hide();
+    await c.open();
+    assert.equal(c.state.current,OFF);
     assert.deepEqual(host.deltas,[['TT:MENU.DATA_MULTIPLAYER',0],['TT:MENU.DATA_MULTIPLAYER',1]]);
-    assert.deepEqual(host.calls.filter(x=>x[0]===setter),[[setter,ALL]]);
+    assert.deepEqual(host.calls.filter(x=>x[0]===setter),[[setter,ALL],[setter,OFF]]);
     assert.equal(host.values[root+'GameFlight/isLiveTime'],false);
     assert.equal(host.values[root+'GameFlight/isLiveWeather'],true);
 });
@@ -367,4 +370,83 @@ test('a warmed switch explicitly requests its native array row before displaying
     await c.sync();
     assert.equal(c.state.settings.plates.value,true);
     assert.deepEqual(reads.at(-1),[1,1]);
+});
+
+test('the master waits for stale flight locks to clear and then requests All exactly once',async t=>{
+    const host=withOptions();
+    const original=host.Coherent.call;
+    let attempts=0;
+    host.Coherent.call=async(method,key,...args)=>{
+        if (key===root+'UpdateFlightConditions' && host.online.iDefault===1 &&
+            host.state.multiplayer.every(x=>x.disabled) && ++attempts===3)
+            host.state.multiplayer.forEach(x=>{x.disabled=false;});
+        return original(method,key,...args);
+    };
+    const {c}=await start(t,host);
+    await c.toggle('online');
+    host.state.multiplayer.forEach(x=>{x.disabled=true;});
+    await c.sync();
+    assert.equal(attempts,0);
+    await c.toggle('online');
+    assert.equal(attempts,3);
+    assert.equal(c.state.current,ALL);
+    assert.ok(allowed(c.state,ALL));
+    assert.equal(c.modeRetries,0);
+    assert.deepEqual(host.calls.filter(x=>x[0]===setter),[[setter,ALL]]);
+    assert.equal(host.deltas.length,2);
+});
+
+test('an external reconnect recovers stale permissions even with an unchanged mode and option value',async t=>{
+    const {c,host}=await start(t,withOptions());
+    host.setMode(OFF);
+    host.state.multiplayer.forEach(x=>{x.disabled=true;});
+    const original=host.Coherent.call;
+    host.Coherent.call=async(method,key,...args)=>{
+        if(key===root+'UpdateFlightConditions')host.state.multiplayer.forEach(x=>{x.disabled=false;});
+        return original(method,key,...args);
+    };
+    await c.sync();
+    assert.ok(allowed(c.state,ALL));
+    assert.equal(c.state.current,OFF);
+    assert.equal(host.deltas.length,0);
+    assert.equal(host.calls.filter(x=>x[0]===setter).length,0);
+});
+
+test('persistent restrictions back off, allow manual retry and suspend when hidden',async t=>{
+    const {c,host}=await start(t,withOptions());
+    host.state.multiplayer.forEach(x=>{x.disabled=true;});
+    for(let i=0;i<6;i++) {c.nextProbe=0;await c.sync();}
+    assert.equal(c.status,'locked');
+    assert.equal(c.modeRetries,6);
+    assert.ok(!allowed(c.state,OFF));
+    const count=host.calls.length;
+    await c.sync();
+    assert.equal(host.calls.length,count);
+    host.state.multiplayer.forEach(x=>{x.disabled=false;});
+    await c.refresh();
+    assert.ok(allowed(c.state,OFF));
+    assert.equal(c.modeRetries,0);
+    c.hide();
+    await c.sync(true);
+    assert.equal(host.calls.length,count+1);
+    assert.equal(host.deltas.length,0);
+});
+
+test('a changed or cancelled reconnect cannot override a later choice or bypass a disabled All',async t=>{
+    for(const kind of ['cancel','live','locked','external']) {
+        const h=withOptions();
+        h.online.iDefault=0;
+        h.setMode(OFF);
+        const {c,bridge}=await start(t,h);
+        const before=bridge.read().settings.online;
+        if(kind==='locked') h.state.multiplayer[1].disabled=true;
+        if(kind==='external') h.online.iDefault=1;
+        if(kind==='live') h.setMode(LIVE);
+        const status=await bridge.toggleSetting('online',before,()=>true,()=>kind!=='cancel');
+        assert.equal(status,kind==='locked'?'locked':'ready');
+        assert.equal(h.deltas.length,kind==='external'?0:1);
+        assert.deepEqual(h.calls.filter(x=>x[0]===setter),[]);
+        assert.equal(bridge.read().current,kind==='live'?LIVE:OFF);
+        c.destroy();
+    }
 });
