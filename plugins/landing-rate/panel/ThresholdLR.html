@@ -31,7 +31,10 @@
                             <strong id="thr-airport">Landing Rate</strong>
                             <b id="thr-runway" hidden></b>
                         </div>
-                        <div class="thr-meta"><span id="thr-kind">Landing analysis</span><span id="thr-time"></span></div>
+                        <div class="thr-meta">
+                            <span id="thr-aircraft"></span>
+                            <span id="thr-kind">Landing analysis</span><span id="thr-time"></span>
+                        </div>
                     </div>
                 </div>
                 <button class="thr-tool nodrag" id="thr-history" aria-expanded="false" aria-controls="thr-book" aria-label="History" title="History">
@@ -131,6 +134,11 @@
                         </div>
                         <button data-dismiss aria-label="Close history">×</button>
                     </div>
+                    <button id="thr-filter" aria-expanded="false" aria-controls="thr-models">
+                        Aircraft <b id="thr-filter-value">All aircraft</b>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg>
+                    </button>
+                    <div id="thr-models" role="group" aria-label="Filter by aircraft" hidden></div>
                     <div id="thr-rows"></div>
                 </div>
                 <div id="thr-config" role="dialog" aria-label="Recorder settings" hidden>

@@ -3,6 +3,7 @@
 #include "runway.hpp"
 #include <deque>
 #include <optional>
+#include <string>
 #include <utility>
 
 namespace threshold {
@@ -13,6 +14,35 @@ constexpr unsigned maxContacts = 12;
 
 enum class Kind : unsigned { Approach, Rollout, Landing, Missed, TouchGo };
 enum class Source : unsigned { None, Normal, Fit };
+
+// Fixed-size, zero-terminated, like the other labels in a saved summary.
+struct Aircraft {
+    char name[64] = {};
+
+    // Canonicalize both SimConnect strings and restored labels. Keep the
+    // value safe for the same JSON string fields as airport and runway.
+    static Aircraft label(const std::string& value) {
+        std::string clean;
+        for (unsigned char c : value) {
+            if (c >= 'a' && c <= 'z') c -= 'a'-'A';
+            if (c < 33 || c == '"' || c == '\\' || c == 127) {
+                if (clean.empty() || clean.back() == ' ') continue;
+                c = ' ';
+            }
+            clean += char(c);
+        }
+        if (!clean.empty() && clean.back()==' ') clean.pop_back();
+        if (clean=="UNKNOWN" || clean=="N/A" || clean=="NONE" || clean.compare(0,3,"TT:")==0)
+            return {};
+        Aircraft result;
+        size_t n = std::min(clean.size(),sizeof(result.name)-1);
+        // Never cut through a multi-byte character in a localized title.
+        while (n && (clean[n] & 0xc0) == 0x80) --n;
+        if (n && clean[n-1] == ' ') --n;
+        std::memcpy(result.name,clean.data(),n);
+        return result;
+    }
+};
 
 struct Touch {
     float along = 0, right = 0, rate = 0, g = 0;
@@ -31,6 +61,7 @@ struct Summary {
     // Append-only v2 fields. Negative wind speed means a v1 record with no
     // weather / sideslip information, not a calm wind observation.
     float wind = -1, relativeWindFrom = 0, beta = 0;
+    Aircraft aircraft{}; // v3. Empty for unavailable and pre-v3 records.
 };
 
 struct Point {

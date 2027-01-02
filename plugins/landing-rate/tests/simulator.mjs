@@ -53,6 +53,7 @@ export class Simulator {
     this.runways = runways;
     this.defer = defer;
     this.columns = [];
+    this.modelFields = [];
     this.fields = [];
     this.messages = [];
     this.popups = [];
@@ -93,6 +94,12 @@ export class Simulator {
       SimConnect_Open: ptr => {this.bytes().writeBigUInt64LE(1n, ptr); return 0;},
       SimConnect_Close: () => 0,
       SimConnect_AddToDataDefinition: (_,id,n,u,t) => {
+        if (id===5) {
+          assert.equal(t,8); // STRING128
+          assert.equal(u,0);
+          this.modelFields.push(this.str(n));
+          return 0;
+        }
         assert.equal(t,4);
         this.columns.push([this.str(n),this.str(u)]);
         return 0;
@@ -100,6 +107,11 @@ export class Simulator {
       SimConnect_AddToFacilityDefinition: (_,id,field) => {this.fields.push(this.str(field)); return 0;},
       SimConnect_RequestDataOnSimObject: (_,req,def,user,period) => {
         assert.equal(user,0);
+        if (def===5) {
+          assert.equal(period,4); // SECOND
+          this.modelReq=req;
+          return 0;
+        }
         assert.equal(period,3);
         this.req = req;
         this.def = def;
@@ -154,6 +166,8 @@ export class Simulator {
     this.w.module_init();
     this.buf = this.w.malloc(8192);
     assert.equal(this.columns.length,24);
+    assert.deepEqual(this.modelFields,['ATC MODEL','TITLE']);
+    assert.ok(this.modelReq && this.modelReq!==this.req);
     assert.equal(typeof this.w.GetExtensionVersion,'function');
     assert.equal(typeof this.dispatch,'function');
   }
@@ -174,6 +188,12 @@ export class Simulator {
   event(name,value = 0) {
     assert.ok(this.events[name]);
     this.packet(/Loaded/.test(name) ? 6 : 4,[0,this.events[name],value]);
+  }
+  aircraft(model,title='') {
+    this.packet(8,[this.modelReq,0,5,0,1,1,2],(b,p)=>{
+      b.write(model,p,127);
+      b.write(title,p+128,127);
+    },256);
   }
   flush() {
     while (this.requests.length) {

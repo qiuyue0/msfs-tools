@@ -11,7 +11,7 @@ const short = {start:.3, fps:50};
 test('the SimConnect installation probe confirms a loaded module without exposing the logbook', () => {
   const sim=new Simulator();
   sim.event('Sim',0);
-  assert.deepEqual(sim.ask('ping')[0],{name:'Landing Rate',version:'0.1.1',airportQuery:'icao',phase:'menu',hz:30,
+  assert.deepEqual(sim.ask('ping')[0],{name:'Landing Rate',version:'0.1.2',airportQuery:'icao',phase:'menu',hz:30,
     sim:1,columns:24,frames:0,runways:0,popupReady:0,popupShown:0,error:0});
   sim.close();
 });
@@ -304,20 +304,73 @@ test('popup does not replay on restore, disabling it persists and never disables
   reload.close();
 });
 
-test('first-release files survive the added wind and sideslip fields without fake calm wind', () => {
+test('aircraft follows the attempt through popups, checkpoint, reload, go-around and aircraft change', () => {
   const sim=new Simulator();
+  sim.aircraft('TT:ATCCOM.AC_MODEL_A320.0.text','Different livery');
+  assert.equal(sim.state().aircraft,'A320');
+  touchdown(sim,{...short,stop:'checkpoint'});
+  assert.equal(sim.popups[0].aircraft,'A320');
+  assert.equal(sim.updates.at(-1).aircraft,'A320');
+  const cp=new Simulator({dir:sim.dir});
+  assert.equal(cp.record().aircraft,'A320');
+  cp.close();
+  sim.aircraft('B738');
+  assert.equal(sim.record().aircraft,'A320','new model must not relabel the rollout');
+  sim.event('AircraftLoaded');
+  assert.equal(sim.state().aircraft,'');
+  sim.aircraft('  b738  ','737 Blue');
+  missed(sim,{start:.3});
+  assert.equal(sim.record().kind,'missed');
+  sim.event('FlightLoaded');
+  touchdown(sim,{...short,takeoff:true,onFrame:(s,x,t)=>{
+    if (t===-1) s.aircraft('ATCCOM.AC_MODEL C172.0.text');
+  }});
+  assert.equal(sim.record().kind,'touchgo');
+  assert.equal(sim.popups.at(-1).aircraft,'C172');
+  sim.close();
+  const again=new Simulator({dir:sim.dir});
+  again.aircraft('DA62');
+  assert.deepEqual(again.state().list.map(r=>r.aircraft),['C172','B738','A320']);
+  assert.equal(again.record(1).aircraft,'A320');
+  again.close();
+});
+
+test('missing and unusual model strings do not break the recording or JSON', () => {
+  const sim=new Simulator();
+  sim.aircraft(' ','  Skyhawk   "test"\n172 ');
+  assert.equal(sim.state().aircraft,'SKYHAWK TEST 172');
+  sim.aircraft('N/A','A'+'飞机'.repeat(15));
+  assert.equal(sim.state().aircraft,'A'+'飞机'.repeat(10));
+  sim.aircraft('unknown  ','None');
+  assert.equal(sim.state().aircraft,'');
+  touchdown(sim,short);
+  assert.equal(sim.record().aircraft,'');
+  sim.close();
+});
+
+test('v1 and v2 files keep the original samples and weather without inventing an aircraft', () => {
+  const sim=new Simulator();
+  sim.aircraft('B738');
   touchdown(sim,short);
   const td=sim.record();
   sim.close();
   const file=join(sim.dir,'threshold-1.dat');
   const bytes=readFileSync(file);
-  assert.equal(bytes.readUInt32LE(0),0x32524854);
-  // A v1 logbook file has no extra 12 bytes between summary and samples.
+  assert.equal(bytes.readUInt32LE(0),0x33524854);
+  // Create both legacy layouts from the same track.
+  bytes.writeUInt32LE(0x32524854,0);
+  bytes.writeUInt32LE(2,8);
+  writeFileSync(join(sim.dir,'threshold-2.dat'),Buffer.concat([bytes.subarray(0,648),bytes.subarray(712)]));
   bytes.writeUInt32LE(0x31524854,0);
-  writeFileSync(file,Buffer.concat([bytes.subarray(0,636),bytes.subarray(648)]));
+  bytes.writeUInt32LE(1,8);
+  writeFileSync(file,Buffer.concat([bytes.subarray(0,636),bytes.subarray(712)]));
   writeFileSync(join(sim.dir,'threshold-hz.txt'),'12\n');
   const again=new Simulator({dir:sim.dir});
+  again.aircraft('A320');
+  assert.deepEqual(again.state().list.map(r=>r.aircraft),['','']);
+  assert.deepEqual(again.record(2),{...td,id:2,aircraft:''});
   const legacy=again.record(1);
+  assert.equal(legacy.aircraft,'');
   assert.deepEqual(legacy.touches,td.touches);
   assert.deepEqual(legacy.path,td.path);
   assert.equal(legacy.wind,undefined);

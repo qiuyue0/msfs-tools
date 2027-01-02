@@ -18,6 +18,20 @@ try {
     page.on('console',m=>{if(m.type()==='error') console.error(m.text());});
     const locate=selector=>page.locator(selector);
     const click=selector=>locate(selector).click();
+    async function checkSummaryLine() {
+        const [airport,runway,model,kind,toggle]=await Promise.all(
+            ['airport','runway','aircraft','kind','toggle'].map(id=>locate('#thr-'+id).boundingBox()));
+        const middle=box=>box.y+box.height/2;
+        for (const box of [runway,model,kind]) assert.ok(Math.abs(middle(box)-middle(airport))<1);
+        assert.ok(model.x>runway.x+runway.width && kind.x>model.x+model.width);
+        assert.ok(kind.x+kind.width<toggle.x);
+        assert.ok(await locate('#thr-aircraft').evaluate(n=>n.clientWidth>=n.scrollWidth));
+    }
+    const chooseAircraft=async name=>{
+        await click('#thr-filter');
+        await locate('#thr-models').getByRole('button',{name}).click();
+        assert.equal(await locate('#thr-filter-value').textContent(),name);
+    };
     const watchChart=()=>page.evaluate(()=>{
         const ctx=CanvasRenderingContext2D.prototype;
         window.plotText=[];
@@ -436,6 +450,8 @@ try {
         sim.ask('hz 5');
         for(let i=0;i<100;i++){
             sim.event('FlightLoaded');
+            // Neither the A350 nor the unknown entry is on the first page.
+            sim.aircraft(i<9?'A350-900':i===9?'':i%2?'A320':'B738');
             touchdown(sim,{start:.2,fps:10,rate:151+i,zulu:12000+60*i,reverse:i%2===0});
         }
         await page.exposeFunction('requestRecorder',command=>sim.ask(command));
@@ -455,6 +471,31 @@ try {
         };
         assert.equal(await locate('#thr-page').textContent(),'1–8 / 100');
         assert.ok(await locate('#thr-newer').isDisabled());
+        await click('#thr-filter');
+        assert.deepEqual(await locate('#thr-models button span').allTextContents(),['100','45','9','45','1']);
+        await locate('#thr-book').screenshot({path:join(out,'aircraft-filter.png')});
+        await page.keyboard.press('Escape');
+        assert.ok(await locate('#thr-book').isVisible());
+        assert.ok(await locate('#thr-models').isHidden());
+        await chooseAircraft('Unknown');
+        assert.ok(await locate('#thr-pages').isHidden());
+        assert.deepEqual(await locate('#thr-rows .thr-model').allTextContents(),['Unknown']);
+        assert.ok(await locate('[data-id="10"]').isVisible());
+        await chooseAircraft('A350-900');
+        assert.equal(await locate('#thr-page').textContent(),'1–8 / 9');
+        assert.deepEqual(await locate('#thr-rows .thr-model').allTextContents(),Array(8).fill('A350-900'));
+        await step('#thr-older','9–9 / 9');
+        assert.ok(await locate('#thr-older').isDisabled());
+        await page.clock.fastForward(1500);
+        await click('[data-id="1"] .thr-model');
+        await page.waitForFunction(()=>document.querySelector('#thr-metrics').textContent.includes('−151'));
+        await page.clock.fastForward(1500);
+        assert.equal(await locate('#thr-aircraft').textContent(),'A350-900');
+        await click('#thr-history');
+        assert.equal(await locate('#thr-page').textContent(),'9–9 / 9');
+        await step('#thr-newer','1–8 / 9');
+        await chooseAircraft('All aircraft');
+        assert.equal(await locate('#thr-page').textContent(),'1–8 / 100');
         for(let i=8;i<100;i+=8) await step('#thr-older',(i+1)+'–'+Math.min(i+8,100)+' / 100');
         assert.ok(await locate('#thr-older').isDisabled());
         await step('#thr-newer','89–96 / 100');
@@ -490,9 +531,28 @@ try {
         await page.waitForFunction(()=>document.querySelector('#thr-kind').textContent==='Landing');
         assert.notEqual(sim.state().phase,'replay');
         assert.equal(sim.state().runwayMeters,true);
+        await click('#thr-history');
+        await chooseAircraft('A350-900');
+        const [stale]=sim.ask('history 96');
+        for (let i=0;i<9;i++) {
+            sim.event('FlightLoaded');
+            sim.aircraft('DA62');
+            touchdown(sim,{start:.2,fps:10,rate:300+i});
+        }
+        await page.clock.fastForward(1500);
+        await page.waitForFunction(()=>document.querySelector('#thr-filter-value').textContent==='All aircraft');
+        await page.evaluate(packet=>document.querySelector('ingamepanel-threshold-lr').link.receive(packet),stale);
+        await click('#thr-filter');
+        assert.deepEqual(await locate('#thr-models button span').allTextContents(),['100','45','45','9','1']);
+        assert.doesNotMatch(await locate('#thr-models').textContent(),/A350/);
+        await locate('#thr-models').getByRole('button',{name:'DA62'}).click();
+        await step('#thr-older','9–9 / 9');
+        assert.ok(await locate('[data-id="101"]').isVisible());
+        await click('#thr-book [data-dismiss]');
+        await page.waitForFunction(()=>document.querySelector('#thr-metrics').textContent.includes('−308'));
         await page.evaluate(()=>{document.querySelector('ingamepanel-threshold-lr').link.tx=window.previousTx;});
         sim.close();
-        console.log('100-entry history, archived selection and Replay mode passed');
+        console.log('100-entry history, aircraft filtering, eviction, archived selection and Replay mode passed');
     }
     async function capture(name,width,height) {
         if(width) await page.setViewportSize({width,height});
@@ -520,6 +580,8 @@ try {
         };
     });
     await capture('card',600,366);
+    await checkSummaryLine();
+    assert.equal(await locate('#thr-aircraft').innerText(),'A320');
     assert.deepEqual(await locate('.thr-line span').allTextContents(),['REL V/S','ABS V/S','G FORCE','BOUNCES']);
     assert.match(await locate('.thr-line-normal').innerText(),/−216/);
     assert.match(await locate('.thr-line-vertical').innerText(),/−139/);
@@ -534,6 +596,7 @@ try {
     await click('#demo-open');
     await locate('#thr-summary').waitFor();
     await capture('card-mini',306,334);
+    await checkSummaryLine();
     await page.setViewportSize({width:900,height:985});
     await click('#thr-toggle');
     await locate('#thr-metrics .thr-field').first().waitFor();
@@ -561,6 +624,31 @@ try {
     assert.match(await locate('#thr-metrics').innerText(),/1\.27/);
     assert.match(await locate('#thr-readout').innerText(),/ABS V\/S\s+−139 fpm/);
     await capture('runway');
+    // A long phase label and time must not crowd out the model just
+    // above a breakpoint where extra header controls become visible.
+    await page.evaluate(()=>{
+        const panel=document.querySelector('ingamepanel-threshold-lr').link.panel;
+        const model=panel.get('aircraft'), root=panel.root;
+        const scale=panel.scale;
+        try {
+            model.textContent='A350-900';
+            panel.get('kind').textContent='Touch & Go';
+            panel.scale=1;
+            root.style.setProperty('--s','1');
+            for (const width of [300,348,475,500,540,570,665]) {
+                root.style.width=(width+6)+'px';
+                panel.resize();
+                if (!model.clientWidth || model.clientWidth<model.scrollWidth)
+                    throw new Error('Aircraft clipped at '+width);
+            }
+        } finally {
+            root.style.width='';
+            root.style.setProperty('--s',String(scale));
+            panel.scale=scale;
+            panel.refreshHeading();
+            panel.resize();
+        }
+    });
     await checkZoom();
     const grip=locate('#thr-grip');
     const size=(await locate('ingame-ui').boundingBox()).height;
@@ -616,6 +704,9 @@ try {
     await capture('flare',830,890);
     await click('#thr-history');
     await capture('history');
+    await chooseAircraft('A320');
+    assert.deepEqual(await locate('#thr-rows .thr-model').allTextContents(),['A320','A320']);
+    assert.ok(await locate('[data-id="1"]').isHidden());
     await click('[data-id="2"]');
     await page.waitForFunction(()=>document.querySelector('#thr-kind').innerText==='Go-around');
     assert.equal(await locate('#thr-runway').textContent(),'18R');
@@ -637,8 +728,10 @@ try {
     });
     assert.deepEqual(missedRange,[4500,4500,true,true],'Keep the complete overflight even without a touchdown');
     await click('#thr-history');
+    await chooseAircraft('All aircraft');
     await click('[data-id="1"]');
     await page.waitForFunction(()=>document.querySelector('#thr-runway').innerText==='36L');
+    assert.equal(await locate('#thr-aircraft').innerText(),'B738');
     assert.equal(await locate('.thr-contact button').count(),2);
     await click('.thr-contact button:nth-child(2)');
     await page.waitForFunction(()=>document.querySelector('#thr-readout').innerText.includes('−691 fpm'));
@@ -694,6 +787,19 @@ try {
     await capture('landscape',844,410);
     await capture('medium',560,787);
     await capture('minimum',300,685);
+    await page.evaluate(()=>{
+        sampleState.list[0].aircraft='<B>LONG MODEL</B> '+'A'.repeat(40);
+        document.querySelector('ingamepanel-threshold-lr').link.poll();
+    });
+    await page.waitForFunction(()=>document.querySelector('#thr-aircraft').textContent.startsWith('<B>'));
+    await click('#thr-history');
+    await capture('minimum-history');
+    assert.equal(await locate('.thr-model b').count(),0);
+    assert.match(await locate('.thr-model').first().textContent(),/^<B>LONG MODEL/);
+    await click('#thr-filter');
+    assert.ok(await locate('#thr-book').evaluate(n=>n.scrollWidth<=n.clientWidth));
+    assert.equal(await locate('#thr-models b').count(),0);
+    await click('#thr-book [data-dismiss]');
     await page.evaluate(()=>{sampleState.list=[];sampleState.phase='ready';});
     await locate('#thr-wait').waitFor();
     await capture('standby',600,720);
@@ -774,6 +880,7 @@ try {
             assert.equal(await locate('ingame-ui').isVisible(),false);
             const popup=()=>page.evaluate(s=>window.THRESHOLD_LR_LANDING_V1(JSON.stringify(s)),payload.state.list[0]);
             const sim=new Simulator();
+            sim.aircraft('A350-900');
             touchdown(sim,{start:.3,late:15,bounce:true});
             const [initial]=sim.popups, updates=sim.updates;
             sim.close();
@@ -785,6 +892,8 @@ try {
                 window.THRESHOLD_LR_LANDING_V1(JSON.stringify(s));
             },initial);
             assert.ok(await locate('#thr-summary').isVisible());
+            assert.equal(await locate('#thr-aircraft').innerText(),'A350-900');
+            await checkSummaryLine();
             assert.match(await locate('.thr-line-normal span').innerText(),/est\./);
             assert.deepEqual((await cardValues()).slice(1),['−139','1.00','0']);
             await refine(updates[0]);

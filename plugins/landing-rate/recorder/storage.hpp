@@ -9,18 +9,21 @@ namespace threshold {
 // not an entire flight or a list of real-world positions.
 class Logbook {
     struct FileHeader {
-        uint32_t magic = 0x32524854; // THR2
+        uint32_t magic = 0x33524854; // THR3
         uint32_t count = 0;
         Summary info{};
     };
-    static constexpr uint32_t legacy = 0x31524854;
     static constexpr size_t v1Size = offsetof(FileHeader,info) + offsetof(Summary,wind);
-    static_assert(v1Size == 636 && sizeof(Point) == 40, "changed on-disk layout");
+    static constexpr size_t v2Size = offsetof(FileHeader,info) + offsetof(Summary,aircraft);
+    static constexpr uint32_t v1Magic = 0x31524854, v2Magic = 0x32524854;
+    static_assert(v1Size == 636 && v2Size == 648 && sizeof(FileHeader) == 712 &&
+                  sizeof(Point) == 40, "changed on-disk layout");
     static bool readHeader(FILE* fp, FileHeader& h) {
         if (std::fread(&h, v1Size, 1, fp) != 1) return false;
-        if (h.magic == legacy) return true;
-        return h.magic == FileHeader{}.magic &&
-            std::fread(reinterpret_cast<unsigned char*>(&h)+v1Size,sizeof(h)-v1Size,1,fp) == 1;
+        if (h.magic == v1Magic) return true;
+        if (h.magic != v2Magic && h.magic != FileHeader{}.magic) return false;
+        const size_t size = h.magic == v2Magic ? v2Size : sizeof(h);
+        return std::fread(reinterpret_cast<unsigned char*>(&h)+v1Size,size-v1Size,1,fp) == 1;
     }
     static constexpr uint32_t complete = 0x454e4f44;
     static constexpr const char* config = "\\work\\threshold-hz.txt";
@@ -40,6 +43,7 @@ class Logbook {
                s.id > 0 && s.contacts <= maxContacts &&
                s.hz >= 1 && s.hz <= 30 && s.kind <= Kind::TouchGo &&
                nameOK(s.airport, sizeof(s.airport)) && nameOK(s.runway, sizeof(s.runway)) &&
+               std::memchr(s.aircraft.name,0,sizeof(s.aircraft.name)) &&
                s.length >= 0 && s.length <= 35000 && s.width >= 0 && s.width <= 1650;
     }
 
@@ -76,7 +80,10 @@ class Logbook {
         uint32_t end = 0;
         ok = ok && std::fread(&end, sizeof(end), 1, fp) == 1 && end == complete;
         std::fclose(fp);
-        if (ok) info = h.info;
+        if (ok) {
+            info = h.info;
+            info.aircraft = Aircraft::label(info.aircraft.name);
+        }
         return ok;
     }
 

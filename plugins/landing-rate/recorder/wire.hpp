@@ -32,6 +32,7 @@ inline void summary(std::string& s, const Summary& h, bool full, std::optional<d
            h.id,h.revision,kinds[unsigned(h.kind)],h.airport,h.runway,h.zulu,h.hz);
     if (h.contacts && h.touch[0].source != Source::None) format(s,"%d",bounded(h.touch[0].rate));
     else s += "null";
+    format(s,R"(,"aircraft":"%s")",h.aircraft.name);
     if (h.wind >= 0 && std::isfinite(h.wind)) {
         format(s,R"(,"wind":%d,"windFrom":%d,"beta":%.1f)",
                bounded(h.wind), bounded(h.relativeWindFrom), bounded(h.beta*10)/10.);
@@ -86,6 +87,7 @@ inline void status(const Recorder& rec, const char* phase, size_t runways, unsig
            phase,rec.book.hz,rec.effectiveHz,rec.live.id,unsigned(runways),
            rec.book.storeOK ? "true" : "false",rec.book.popup ? "true" : "false",
            rec.book.runwayMeters ? "true" : "false",error);
+    format(s,R"(,"aircraft":"%s")",rec.aircraft.name);
     entries(s,rec,0);
     send(s);
 }

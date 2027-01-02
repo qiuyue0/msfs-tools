@@ -4,6 +4,7 @@
 #include <MSFS/MSFS_CommBus.h>
 #include <SimConnect.h>
 
+#include "aircraft.hpp"
 #include "facilities.hpp"
 #include "wire.hpp"
 
@@ -84,7 +85,7 @@ static void request(const char* data, unsigned size, void* context) {
         // are sent to external SimConnect clients.
         char reply[240];
         int n = std::snprintf(reply,sizeof(reply),
-            R"({"name":"Landing Rate","version":"0.1.1","airportQuery":"icao","phase":"%s","hz":%u,"sim":%d,"columns":%u,"frames":%u,"runways":%u,"popupReady":%u,"popupShown":%u,"error":%u})",
+            R"({"name":"Landing Rate","version":"0.1.2","airportQuery":"icao","phase":"%s","hz":%u,"sim":%d,"columns":%u,"frames":%u,"runways":%u,"popupReady":%u,"popupShown":%u,"error":%u})",
             m.phase(), rec.book.hz, m.sim != 0, columnCount, m.frames, unsigned(m.nearby.ends.size()/2),
             unsigned(m.popupReady),unsigned(m.popupShown),m.error);
         if (n>0 && unsigned(n)<sizeof(reply))
@@ -129,17 +130,22 @@ static void CALLBACK dispatch(SIMCONNECT_RECV* packet, DWORD size, void* context
         } else if (e.uEventID == SimState) {
             if (!m.running) m.skipGap = true;
             m.running = e.dwData != 0;
-        } else if (e.uEventID == FlightLoaded || e.uEventID == AircraftLoaded || e.uEventID == Relocated)
+        } else if (e.uEventID == FlightLoaded || e.uEventID == AircraftLoaded || e.uEventID == Relocated) {
             m.resetFlight();
+            if (e.uEventID != Relocated) m.recorder.setAircraft({});
+        }
         break;
     }
     case SIMCONNECT_RECV_ID_SIMOBJECT_DATA: {
+        if (size < sizeof(SIMCONNECT_RECV_SIMOBJECT_DATA)) break;
         auto& e = *static_cast<SIMCONNECT_RECV_SIMOBJECT_DATA*>(packet);
         if (e.dwRequestID == frameRequest && e.dwDefineCount == columnCount &&
             size >= sizeof(e)-sizeof(e.dwData)+sizeof(Frame)) {
             Frame f;
             std::memcpy(&f,&e.dwData,sizeof(f));
             m.input(f);
+        } else if (e.dwRequestID == modelRequest) {
+            if (auto model = readModel(e,size)) m.recorder.setAircraft(*model);
         }
         break;
     }
@@ -160,6 +166,7 @@ static void CALLBACK dispatch(SIMCONNECT_RECV* packet, DWORD size, void* context
     }
     case SIMCONNECT_RECV_ID_QUIT:
         m.resetFlight();
+        m.recorder.setAircraft({});
         m.sim = 0;
         break;
     }
@@ -174,6 +181,7 @@ static void connect(Module& m) {
     for (const auto& c : columns)
         if (FAILED(SimConnect_AddToDataDefinition(m.sim,aircraftDef,c.name,c.unit)))
             std::printf("[Landing Rate] Cannot define %s\n",c.name);
+    if (!requestModel(m.sim)) std::puts("[Landing Rate] Aircraft model unavailable");
     for (auto field : facilityFields)
         if (FAILED(SimConnect_AddToFacilityDefinition(m.sim,airportDef,field)))
             std::printf("[Landing Rate] Cannot request %s\n",field);

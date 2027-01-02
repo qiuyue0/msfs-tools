@@ -90,8 +90,10 @@ ingame-ui.thr-frame .resize-handle__x-right:hover { background: rgba(255,255,255
 #thr .thr-place-top { font: var(--title)/1.12 var(--num); }
 #thr-airport { overflow: hidden; text-overflow: ellipsis; }
 #thr-runway { margin-left: var(--gap); }
-#thr .thr-meta { color: var(--muted); font-size: var(--small); line-height: 1.2; margin-top: 2px; }
-#thr-time:not(:empty)::before { content: "·"; padding: 0 calc(6px * var(--s)); }
+#thr .thr-meta { min-width: 0; color: var(--muted); font-size: var(--small); line-height: 1.2; margin-top: 2px; }
+#thr-aircraft, #thr-filter-value, #thr-rows .thr-model { overflow: hidden; text-overflow: ellipsis; }
+#thr-aircraft, #thr-rows .thr-model { color: #bde4ff; font-weight: 600; }
+#thr-aircraft:not(:empty) + #thr-kind::before, #thr-time:not(:empty)::before { content: "·"; padding: 0 calc(6px * var(--s)); }
 #thr .thr-tool {
     background: var(--action); background-image: var(--button-blue); color: white; border-radius: 0;
     min-width: var(--side); min-height: var(--side); padding: 0;
@@ -110,8 +112,11 @@ ingame-ui.thr-frame .resize-handle__x-right:hover { background: rgba(255,255,255
 #thr.thr-folded #thr-time, #thr.thr-folded .thr-tool span { display: none; }
 #thr.thr-folded .thr-head { min-height: var(--bar); padding-left: var(--pad); }
 #thr.thr-folded .thr-place>div { display: flex; align-items: center; }
-#thr.thr-folded .thr-place-top { font-size: calc(21px * var(--s)); }
+#thr.thr-folded .thr-place-top { font-size: calc(21px * var(--s)); flex-shrink: 0; }
 #thr.thr-folded .thr-meta { margin: 0 0 0 var(--pad); font-size: var(--body); color: white; }
+#thr.thr-folded #thr-aircraft:not(:empty) { margin-right: var(--pad); }
+#thr.thr-folded #thr-kind { flex-shrink: 0; }
+#thr.thr-folded #thr-kind::before { display: none; }
 #thr.thr-folded #thr-toggle .thr-expand { display: block; }
 #thr.thr-folded #thr-summary {
     flex: 1 1 0; display: flex; flex-direction: column;
@@ -336,16 +341,29 @@ ingame-ui.Dragging #thr.thr-icon #thr-shortcut { cursor: grabbing; }
 #thr #thr-pages button { font-size: calc(25px * var(--s)); background: rgba(255,255,255,.1); margin: 0; }
 #thr #thr-pages button:enabled:hover { background: var(--action); }
 #thr-page { text-align: center; min-width: calc(94px * var(--s)); font-size: var(--small); }
+#thr #thr-filter, #thr-models button {
+    width: 100%; padding: var(--gap); justify-content: space-between; text-align: left;
+}
+#thr #thr-filter { border: 1px solid var(--rule); margin-bottom: var(--gap); }
+#thr-filter-value { flex: 1; margin: 0 var(--gap); text-align: right; }
+#thr-filter[aria-expanded=true] svg { transform: rotate(180deg); }
+#thr-models button { white-space: normal; overflow-wrap: anywhere; }
+#thr-models button[aria-pressed=true] { background: var(--action); }
+#thr-models span { margin-left: var(--gap); }
 #thr-rows button { width: 100%; justify-content: space-between; padding: var(--gap); margin-top: 2px; text-align: left; }
 #thr-rows button[aria-pressed=true] { background: rgba(255,255,255,.16); }
-#thr-rows button b { display: block; font-size: var(--label); }
+#thr-rows button>span { min-width: 0; margin-right: var(--gap); }
+#thr-rows button b { display: flex; align-items: center; font-size: var(--label); }
+#thr-rows .thr-model { margin-left: var(--gap); font-size: var(--small); }
 #thr-rows button small { font-size: var(--small); display: block; color: var(--muted); margin-top: 3px; }
-#thr-rows button strong { font-size: var(--label); }
+#thr-rows button strong { font-size: var(--label); flex-shrink: 0; }
 #thr-rows .thr-follow { border: 1px solid var(--rule); justify-content: center; }
 
 /* Width thresholds are in simulator design units, independent of DPI. */
 #thr.thr-small #thr-history span, #thr.thr-small #thr-anchor, #thr.thr-small .thr-tabs small,
-#thr.thr-narrow #thr-settings span { display: none; }
+#thr.thr-narrow:not(.thr-folded) .thr-symbol, #thr.thr-tight #thr-toggle span,
+#thr.thr-narrow #thr-settings span, #thr.thr-narrow #thr-time { display: none; }
+#thr.thr-tight .thr-symbol { margin-right: calc(5px * var(--s)); }
 #thr.thr-small #thr-reset { min-width: var(--icon); }
 #thr.thr-small .thr-note { width: 50%; }
 #thr.thr-small .thr-note:nth-child(even) { justify-content: flex-end; }
@@ -363,7 +381,6 @@ ingame-ui.Dragging #thr.thr-icon #thr-shortcut { cursor: grabbing; }
 #thr.thr-narrow .thr-zoom button { min-width: calc(29px * var(--s)); }
 #thr.thr-narrow .thr-zoom [data-zoom=reset] span { display: none; }
 #thr.thr-narrow .thr-zoom [data-zoom=reset] svg { display: block; }
-#thr.thr-narrow:not(.thr-folded) .thr-symbol { display: none; }
 #thr.thr-narrow .thr-scale button { font-size: var(--small); padding: 0 calc(6px * var(--s)); }
 #thr.thr-narrow #thr-readout { flex-wrap: wrap; }
 #thr.thr-narrow #thr-readout>div { flex: 0 0 33.33%; }
@@ -371,8 +388,8 @@ ingame-ui.Dragging #thr.thr-icon #thr-shortcut { cursor: grabbing; }
 #thr.thr-narrow #thr-readout>div:nth-child(n+4) { margin-top: 4px; }
 #thr.thr-narrow .thr-contact button { flex-grow: 1; }
 #thr.thr-narrow #thr-rows button { padding: var(--gap) 2px; }
+#thr.thr-narrow #thr-rows button small { font-size: calc(13px * var(--s)); }
 #thr.thr-mini { --body: calc(15px * var(--s)); --label: calc(15px * var(--s)); --reading: calc(21px * var(--s)); --pad: var(--gap); }
-#thr.thr-mini .thr-symbol, #thr.thr-mini #thr-toggle span, #thr.thr-mini #thr-time,
 #thr.thr-mini #thr-count { display: none; }
 #thr.thr-mini #thr-pages button { min-width: calc(28px * var(--s)); }
 #thr.thr-mini #thr-page { min-width: calc(80px * var(--s)); }
@@ -380,6 +397,7 @@ ingame-ui.Dragging #thr.thr-icon #thr-shortcut { cursor: grabbing; }
 #thr.thr-mini .thr-scale button { padding: 0 calc(4px * var(--s)); }
 #thr.thr-mini .thr-zoom button { min-width: calc(26px * var(--s)); }
 #thr.thr-mini .thr-place-top { font-size: var(--label); }
+#thr.thr-mini #thr-rows button small { font-size: calc(12px * var(--s)); }
 #thr.thr-mini .thr-line { font-size: calc(16px * var(--s)); }
 #thr.thr-mini.thr-folded .thr-place-top { font-size: var(--label); }
 #thr.thr-mini.thr-folded .thr-meta { font-size: var(--small); }
@@ -387,7 +405,6 @@ ingame-ui.Dragging #thr.thr-icon #thr-shortcut { cursor: grabbing; }
 #thr.thr-mini #thr-td .thr-note { font-size: calc(12px * var(--s)); }
 #thr.thr-narrow #thr-td .thr-note b { margin-left: 4px; }
 #thr.thr-narrow #thr-td .thr-note { font-size: calc(13px * var(--s)); }
-#thr.thr-narrow #thr-toggle span { display: none; }
 #thr.thr-mini .thr-line svg { margin-right: var(--gap); }
 #thr.thr-mini .thr-value { flex-wrap: wrap; }
 #thr.thr-mini .thr-value small { font-size: calc(12px * var(--s)); margin-left: 2px; }

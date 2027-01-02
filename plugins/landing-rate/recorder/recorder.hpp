@@ -42,6 +42,7 @@ class Recorder {
     void start(const Frame& f, const Runway& r) {
         live = {};
         live.id = book.nextId++;
+        live.aircraft = aircraft;
         live.hz = book.hz;
         live.zulu = unsigned(f.zulu);
         setRunway(r);
@@ -210,7 +211,17 @@ class Recorder {
 
 public:
     Logbook book;
+    Aircraft aircraft{};
     Summary live{};
+    void setAircraft(Aircraft value) {
+        aircraft = value;
+        // Aircraft data can arrive after the first inbound frames. Never
+        // relabel an identified attempt when the next aircraft loads.
+        if (live.id && !live.aircraft.name[0] && value.name[0]) {
+            live.aircraft = value;
+            ++live.revision;
+        }
+    }
     double effectiveHz = 0;
     bool airborne() const { return hadFrame && !prev.onGround; }
     bool ready() const { return hadFrame; }

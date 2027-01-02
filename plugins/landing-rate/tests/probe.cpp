@@ -8,10 +8,11 @@
 #include <cstring>
 #include <cmath>
 #include "../recorder/facilities.hpp"
+#include "../recorder/aircraft.hpp"
 
 using namespace threshold;
 static unsigned frames, lists, runways, ends, errors;
-static bool done, installed, current, replied;
+static bool done, installed, current, replied, receivedModel;
 static int flying = -1, camera = -1;
 static bool stopped = true;
 static unsigned groundChecks;
@@ -51,12 +52,23 @@ static void CALLBACK receive(SIMCONNECT_RECV* packet, DWORD size, void*) {
             installed = strstr(msg,"\"name\":\"Landing Rate\"") && strstr(msg,"\"sim\":1")
                 && strstr(msg,expected) && strstr(msg,"\"error\":0");
             current = installed && strstr(msg,"\"airportQuery\":\"icao\"") &&
-                strstr(msg,"\"version\":\"0.1.1\"") && strstr(msg,"\"runways\":");
+                strstr(msg,"\"version\":\"0.1.2\"") && strstr(msg,"\"runways\":");
         }
         break;
     }
     case SIMCONNECT_RECV_ID_SIMOBJECT_DATA: {
         auto* e = static_cast<SIMCONNECT_RECV_SIMOBJECT_DATA*>(packet);
+        if (e->dwRequestID == modelRequest) {
+            auto model = readModel(*e,size);
+            if (!model) {
+                printf("Aircraft data mismatch: %lu bytes, %lu fields\n",size,e->dwDefineCount);
+                ++errors;
+            } else if (!receivedModel) {
+                printf("Aircraft model: %s\n",model->name[0] ? model->name : "Unknown");
+                receivedModel = true;
+            }
+            break;
+        }
         if (e->dwRequestID == 7) {
             double values[3];
             if (size < sizeof(*e)-sizeof(DWORD)+sizeof(values) || e->dwDefineCount != 3) {
@@ -158,6 +170,7 @@ int main(int argc, char** argv) {
         printf("send %lu: %s\n",seq,operation);
     };
     if (!stateOnly) {
+        if (!requestModel(sim)) ++errors;
         for (auto c : columns)
             if (FAILED(SimConnect_AddToDataDefinition(sim, 1, c.name, c.unit))) {
                 printf("Could not define '%s'\n",c.name);
@@ -186,7 +199,7 @@ int main(int argc, char** argv) {
     ULONGLONG nextPing = 0;
     while (GetTickCount64() < timeout &&
            (!replied || flying<0 || camera<0 || (parked && lastCheck-firstCheck<1750) ||
-            (!stateOnly && (!done || !lists || frames < 20)))) {
+            (!stateOnly && (!done || !lists || frames < 20 || !receivedModel)))) {
         if (!replied && GetTickCount64()>=nextPing) {
             SimConnect_CallCommBusEvent(sim,"THRESHOLD_LR_REQUEST_V1",
                 SIMCONNECT_COMM_BUS_BROADCAST_TO_WASM,5,"ping");
@@ -205,8 +218,8 @@ int main(int argc, char** argv) {
     printf("Frames=%u dt=%.3fs, airports=%u runways=%u ends=%u errors=%u\n",
            frames, frames ? last-start : 0, lists, runways, ends, errors);
     if (!installed) puts("No healthy Landing Rate WASM reply.");
-    if (replied && !current) puts("In-memory recorder did not report a healthy version 0.1.1 and ICAO reader.");
+    if (replied && !current) puts("In-memory recorder did not report a healthy version 0.1.2 and ICAO reader.");
     if (!flying && (!frames || !lists)) puts("Menu: live aircraft / nearby airports still require a flight.");
     return errors || !current || !done || !runways || ends != 2 * runways ||
-        flying < 0 || (flying && (!frames || !lists));
+        flying < 0 || (flying && (!frames || !lists || !receivedModel));
 }

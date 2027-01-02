@@ -6,8 +6,10 @@ import { PreviewDrag } from '../tests/drag.mjs';
 // Offline preview only. Feed the exact same toolbar UI with packets captured
 // from the compiled module. This file and all demo data stay out of Community.
 const sim = new Simulator();
+sim.aircraft('B738');
 touchdown(sim,{bounce:true,rate:284,distance:1345,reverse:true,zulu:25451});
 sim.event('FlightLoaded');
+sim.aircraft('A320');
 missed(sim,{before:420,start:8.15,zulu:26562});
 touchdown(sim,{rate:216,distance:1680,zulu:27600});
 const state=sim.state();

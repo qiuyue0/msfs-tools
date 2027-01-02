@@ -33,6 +33,8 @@
         .map(n=>('0'+n).slice(-2)).join(':')+' Z';
     const safeCode=s=>/^[A-Z0-9-]{1,8}$/.test(s)?s:'';
     const place=r=>r.length===0 || !r.airport?'RWY unknown':safeCode(r.airport);
+    const aircraft=r=>r.aircraft || '';
+    const filterLabel=model=>model===null?'All aircraft':model || 'Unknown';
     const field=(label,value,unit,extra,alt)=>'<div class="thr-field"><div class="thr-label">'+label+
         '</div><div class="thr-value'+(alt?' thr-alt':'')+'">'+value+
         (unit?'<small>'+unit+'</small>':'')+'</div>'+
@@ -121,7 +123,10 @@
             this.follow=true;
             this.selection=0;
             this.pinned=null;
-            this.page=null;
+            this.fetchHistory=fetchHistory;
+            this.history=[];
+            this.offset=0;
+            this.aircraftFilter=null;
             this.connected=false;
             this.folded=true;
             this.scale=1;
@@ -143,16 +148,16 @@
             get('reset').addEventListener('click',()=>this.graph.reset());
             get('settings').addEventListener('click',()=>this.open('config'));
             get('history').addEventListener('click',()=>this.open('book'));
-            get('newer').addEventListener('click',()=>{
-                const start=this.page.offset-this.state.list.length;
-                if (start>0) fetchHistory(start);
-                else this.showPage(this.state);
-            });
-            get('older').addEventListener('click',()=>fetchHistory(this.page.offset+this.page.list.length));
+            get('filter').addEventListener('click',()=>this.showModels(get('models').hidden));
+            get('newer').addEventListener('click',()=>this.renderBook(this.offset-this.state.list.length));
+            get('older').addEventListener('click',()=>this.renderBook(this.offset+this.state.list.length));
             root.querySelectorAll('[data-dismiss]').forEach(b=>b.addEventListener('click',()=>this.close()));
             get('shade').addEventListener('click',e=>{if(e.target===get('shade')) this.close();});
             root.addEventListener('keydown',ev=>{
-                if (this.dialog && ev.key==='Escape') {ev.stopPropagation(); this.close();}
+                if (!this.dialog || ev.key!=='Escape') return;
+                ev.stopPropagation();
+                if (this.dialog==='book' && !get('models').hidden) this.showModels(false);
+                else this.close();
             });
             get('plus').addEventListener('click',()=>this.adjust(this.draft+1));
             get('minus').addEventListener('click',()=>this.adjust(this.draft-1));
@@ -224,6 +229,9 @@
             text(g('airport'),item && item.airport ? place(item) : 'Landing Rate');
             show(g('runway'),!!(item && item.rwy));
             text(g('runway'),item?safeCode(item.rwy):'');
+            const model=item ? filterLabel(aircraft(item)) : (s && s.aircraft || '');
+            text(g('aircraft'),model);
+            g('aircraft').title=model;
             const label=item?kinds[item.kind]:'Ready';
             const replay=s && s.phase==='replay';
             text(g('kind'),replay?'Replay':this.folded?window.ThresholdLRCard.label(item,label):label);
@@ -239,6 +247,7 @@
             if (!w || !h) return;
             const width=w/this.scale;
             this.root.classList.toggle('thr-small',width<665);
+            this.root.classList.toggle('thr-tight',width<570);
             this.root.classList.toggle('thr-narrow',width<475);
             this.root.classList.toggle('thr-mini',width<348);
             this.root.classList.toggle('thr-compact',h/this.scale<740);
@@ -263,8 +272,11 @@
             show(g('book'),name==='book');
             show(g('config'),name==='config');
             g(name==='book'?'history':'settings').setAttribute('aria-expanded','true');
-            if (name==='book') this.showPage(!this.follow && this.page && this.page.offset?this.page:this.state);
-            else {
+            if (name==='book') {
+                this.showModels(false);
+                if (this.follow) this.offset=0;
+                this.refreshBook();
+            } else {
                 this.adjust(this.state.hz);
                 this.setDistance(this.distance.unit);
                 this.setReplay(this.state.phase==='replay');
@@ -288,34 +300,107 @@
             g('plus').disabled=this.draft===30;
             this.root.querySelectorAll('[data-hz]').forEach(b=>pressed(b,+b.getAttribute('data-hz')===this.draft));
         }
+        // Fetch only summaries, only while browsing. The regular state poll
+        // refreshes the live first page. Archived pages stay immutable until
+        // the attempt list shifts, even while the user is paging a subset.
+        refreshBook() {
+            const s=this.state, size=s.list.length;
+            if (!size) return;
+            const total=s.total || size;
+            const key=[s.list[0].id,s.oldest,total].join('/');
+            if (key!==this.bookKey) {
+                this.bookKey=key;
+                this.history=new Array(total).fill(null);
+                this.offset=0;
+            }
+            s.list.forEach((r,i)=>this.history[i]=r);
+            for (let i=size;i<total;i+=size) if (!this.history[i]) this.fetchHistory(i);
+            this.renderBook(this.offset);
+        }
         showPage(page) {
-            if (this.dialog!=='book') return;
-            if (page.offset && (page.total!==this.state.total || page.oldest!==this.state.oldest || !page.list.length))
-                page=this.state;
-            if (!this.page || this.page.offset!==page.offset) this.get('book').scrollTop=0;
-            this.page=page;
-            const rows=this.get('rows');
-            const data=page.list, start=page.offset||0, end=start+data.length;
-            show(this.get('pages'),page.total>this.state.list.length);
-            text(this.get('page'),(start+1)+'–'+end+' / '+page.total);
-            this.get('newer').disabled=!start;
-            this.get('older').disabled=end>=page.total;
+            const s=this.state;
+            if (this.dialog!=='book' || page.total!==s.total || page.oldest!==s.oldest ||
+                !page.offset || page.offset%s.list.length!==0 ||
+                page.list.length!==Math.min(s.list.length,s.total-page.offset)) return;
+            page.list.forEach((r,i)=>this.history[page.offset+i]=r);
+            if (this.history.indexOf(null)<0) this.renderBook(this.offset);
+        }
+        showModels(open) {
+            const g=this.get;
+            show(g('models'),open);
+            show(g('rows'),!open);
+            g('filter').setAttribute('aria-expanded',String(open));
+            g('book').scrollTop=0;
+            show(g('pages'),!open && this.hasPages);
+            if (open) g('models').querySelector('[aria-pressed=true]').focus();
+            else g('filter').focus();
+        }
+        renderModels(records) {
+            const counts=new Map();
+            records.forEach(r=>counts.set(aircraft(r),(counts.get(aircraft(r))||0)+1));
+            if (this.aircraftFilter!==null && !counts.has(this.aircraftFilter)) this.aircraftFilter=null;
+            const models=Array.from(counts.keys()).sort();
+            if (models[0]==='') models.push(models.shift()); // Unknown last
+            models.unshift(null);
+            const key=JSON.stringify([this.aircraftFilter,models.map(m=>[m,counts.get(m)])]);
+            if (this.modelKey===key) return;
+            this.modelKey=key;
+            const options=this.get('models');
+            options.innerHTML='';
+            models.forEach(model=>{
+                const button=document.createElement('button');
+                const count=document.createElement('span');
+                button.textContent=filterLabel(model);
+                count.textContent=model===null?records.length:counts.get(model);
+                button.appendChild(count);
+                pressed(button,model===this.aircraftFilter);
+                button.addEventListener('click',()=>{
+                    this.aircraftFilter=model;
+                    this.showModels(false);
+                    this.renderBook(0);
+                });
+                options.appendChild(button);
+            });
+        }
+        renderBook(start) {
+            const g=this.get, size=this.state.list.length;
+            const ready=this.history.indexOf(null)<0;
+            g('filter').disabled=!ready;
+            if (ready) this.renderModels(this.history);
+            text(g('filter-value'),ready?filterLabel(this.aircraftFilter):'Loading…');
+            const matches=this.aircraftFilter===null ? this.history :
+                this.history.filter(r=>r && aircraft(r)===this.aircraftFilter);
+            if (start>=matches.length) start=0;
+            if (this.offset!==start) g('book').scrollTop=0;
+            this.offset=start;
+            const rows=g('rows');
+            const data=matches.slice(start,start+size), end=start+data.length, total=matches.length;
+            this.hasPages=total>size && (ready || this.aircraftFilter===null);
+            show(g('pages'),this.hasPages && g('models').hidden);
+            text(g('page'),total?(start+1)+'–'+end+' / '+total:'');
+            g('newer').disabled=!start;
+            g('older').disabled=!ready || end>=total;
             let html=this.follow?'':'<button class="thr-follow" data-id="0">Follow latest</button>';
             data.forEach(r=>{
                 const active=r.id===this.selection;
                 const result=r.rate==null?kinds[r.kind]:str(r.rate)+' fpm';
                 html+='<button data-id="'+Number(r.id)+'" aria-pressed="'+active+'"><span><b>'+place(r)+' '+
-                    safeCode(r.rwy)+'</b><small>'+time(r.zulu)+' · '+kinds[r.kind]+'</small></span><strong '+
+                    safeCode(r.rwy)+'<span class="thr-model"></span></b><small>'+time(r.zulu)+' · '+kinds[r.kind]+'</small></span><strong '+
                     (r.kind==='missed'?'class="thr-ga"':'')+'>'+result+'</strong></button>';
             });
-            if (this.lastHistory===html) return;
-            this.lastHistory=html;
+            const key=html+JSON.stringify(data.map(aircraft));
+            if (this.lastHistory===key) return;
+            this.lastHistory=key;
             rows.innerHTML=html;
+            rows.querySelectorAll('.thr-model').forEach((node,i)=>{
+                node.textContent=node.title=filterLabel(aircraft(data[i]));
+            });
             rows.querySelectorAll('button').forEach(button=>button.addEventListener('click',()=>{
                 const id=+button.getAttribute('data-id');
+                if (!id) this.aircraftFilter=null;
                 this.follow=!id || id===this.state.list[0].id;
                 this.selection=id||this.state.list[0].id;
-                this.pinned=this.follow?null:this.page.list.find(r=>r.id===id);
+                this.pinned=this.follow?null:data.find(r=>r.id===id);
                 this.close();
                 this.select(this.selection);
             }));
@@ -361,7 +446,7 @@
             if (this.follow) this.selection=s.list.length?s.list[0].id:0;
             if (this.dialog==='book') {
                 if (!s.list.length) this.close();
-                else this.showPage(this.page && this.page.offset?this.page:s);
+                else this.refreshBook();
             }
             this.refreshHeading();
             // Settings do not change a saved flight's revision. Repaint the
